@@ -192,7 +192,9 @@
     // ID is on that tab: add it to this list as a string, e.g. 'GP-8492-X7A1'. Opening the page with ?dev=1 on the
     // end of its address unlocks the room on that visit too.
     const DEV_PLAYER_IDS = [
-      // 'GP-0000-XXXX',   // <- paste your Player ID here (and remove the // in front)
+      'GP-1961-VYYP',
+      'GP-8074-JYH7',
+      // 'GP-0000-XXXX',   // <- another Player ID goes here (remove the // in front)
     ];
     const DEV_URL_OVERRIDE = (() => { try { return new URLSearchParams(window.location.search).get('dev') === '1'; } catch (e) { return false; } })();
     // ---------- your Player ID: made once (random), kept in this browser for good ----------
@@ -209,7 +211,7 @@
       try { localStorage.setItem(PLAYER_ID_KEY, id); } catch (e) { }
       return id;
     })();
-    function isDeveloper() { return DEV_URL_OVERRIDE || DEV_PLAYER_IDS.map((s) => String(s).trim().toUpperCase()).includes(PLAYER_ID); }
+    function isDeveloper() { return DEV_URL_OVERRIDE || DEV_PLAYER_IDS.map((s) => String(s).trim().toUpperCase()).includes(String(PLAYER_ID).trim().toUpperCase()); }
     console.info(`[PlayerID] ${PLAYER_ID}${isDeveloper() ? ' (developer: DEV TEST ROOM unlocked)' : ''}`);
     window.__appStarted = true; // imports succeeded
 
@@ -19951,11 +19953,11 @@
       // tabs
       const PC_TABS = [['public', 'PUBLIC ROOM'], ['private', 'PRIVATE ROOM'], ['name', 'NAME'], ['id', 'PLAYER ID'], ['sound', 'SOUND']];
       PC_TABS.forEach(([id, label], k) => {
-        const w = (W - 48 - (PC_TABS.length - 1) * 10) / PC_TABS.length, x = 24 + k * (w + 10), y = 72, h = 58;
+        const M = 40, G = 8, w = (W - 2 * M - (PC_TABS.length - 1) * G) / PC_TABS.length, x = M + k * (w + G), y = 72, h = 58;   // (r113: inset so the rightmost tab clears the monitor's edge)
         const on = pcUI.tab === id, hov = uiButton(p, 'tab:' + id, x, y, w, h);
         roundRect(g, x, y, w, h, 8); g.fillStyle = on ? 'rgba(60,200,100,0.35)' : hov ? 'rgba(60,200,100,0.18)' : 'rgba(10,40,20,0.8)'; g.fill();
         g.lineWidth = on ? 3 : 2; g.strokeStyle = on ? green : dim; g.stroke();
-        g.fillStyle = green; g.font = `bold 22px ${UI_FONT}`; g.textAlign = 'center'; g.fillText(label, x + w / 2, y + h / 2 + 1); g.textAlign = 'left';
+        g.fillStyle = green; g.font = `bold 20px ${UI_FONT}`; g.textAlign = 'center'; g.fillText(label, x + w / 2, y + h / 2 + 1, w - 12); g.textAlign = 'left';
       });
       const btn = (id, x, y, w, h, label, { on = false, size = 26, red = false } = {}) => {
         const hov = uiButton(p, id, x, y, w, h);
