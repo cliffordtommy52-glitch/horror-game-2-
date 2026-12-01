@@ -186,6 +186,31 @@
       if (line) lines.push(line);
       return lines;
     }
+
+    // ---------- DEVELOPERS (r110) ----------
+    // Player IDs allowed into the DEV TEST ROOM (the button on the waiting-room computer's PLAYER ID tab). Your own
+    // ID is on that tab: add it to this list as a string, e.g. 'GP-8492-X7A1'. Opening the page with ?dev=1 on the
+    // end of its address unlocks the room on that visit too.
+    const DEV_PLAYER_IDS = [
+      // 'GP-0000-XXXX',   // <- paste your Player ID here (and remove the // in front)
+    ];
+    const DEV_URL_OVERRIDE = (() => { try { return new URLSearchParams(window.location.search).get('dev') === '1'; } catch (e) { return false; } })();
+    // ---------- your Player ID: made once (random), kept in this browser for good ----------
+    const PLAYER_ID_KEY = 'grimape_player_id';
+    const PLAYER_ID = (() => {
+      const ok = (s) => typeof s === 'string' && /^GP-\d{4}-[A-Z0-9]{4}$/.test(s);
+      try { const had = localStorage.getItem(PLAYER_ID_KEY); if (ok(had)) return had; } catch (e) { }
+      const rnd = (n) => { const a = new Uint32Array(n); try { crypto.getRandomValues(a); } catch (e) { for (let k = 0; k < n; k++) a[k] = Math.floor(Math.random() * 4294967296); } return a; };
+      const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';                      // (no 0 / O or 1 / I: easy to read out and type)
+      const r = rnd(8);
+      let digits = ''; for (let k = 0; k < 4; k++) digits += String(r[k] % 10);
+      let tail = ''; for (let k = 4; k < 8; k++) tail += A[r[k] % A.length];
+      const id = `GP-${digits}-${tail}`;
+      try { localStorage.setItem(PLAYER_ID_KEY, id); } catch (e) { }
+      return id;
+    })();
+    function isDeveloper() { return DEV_URL_OVERRIDE || DEV_PLAYER_IDS.map((s) => String(s).trim().toUpperCase()).includes(PLAYER_ID); }
+    console.info(`[PlayerID] ${PLAYER_ID}${isDeveloper() ? ' (developer: DEV TEST ROOM unlocked)' : ''}`);
     window.__appStarted = true; // imports succeeded
 
     // ---------- Locomotion settings (names match Player.cs) ----------
@@ -6293,6 +6318,18 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'NEW', date: '01/12/26', title: 'PLAYER IDS',
+        text: "Every player now has their own Player ID (like GP-8492-X7A1), made the first time you play and kept on this device. It's on the waiting-room computer's new PLAYER ID tab, and everyone in your room sees each other's. Developers get a DEV TEST ROOM there: a bright room with a full-body mirror." },
+      { tag: 'NEW', date: '01/12/26', title: 'HAND.GLB HANDS',
+        text: "The survivor's hands are now your hand.glb (put it next to index.html): the left hand as modelled, the right hand its mirror image, sized to the survivor's wrist, in a dark charcoal-brown monkey skin with fine creases and pores. Its fingers bend at the knuckle and the middle joint: Trigger curls the inner finger, Grip the outer finger, X / A the thumb. Other players see yours move. Your wrist chain and charm sit right behind it." },
+      { tag: 'NEW', date: '01/12/26', title: 'NEW HANDS',
+        text: "The survivor's hands are new: faceted low-poly 3-fingered hands, a compact angular palm, two long straight fingers with flat tips and a shorter thumb angled out from the side, in the dark charcoal-brown skin from the survivor model. Trigger curls the inner finger, Grip the outer finger, X / A the thumb, each on its own, and other players see yours move too. Your wrist chain and charm sit right behind them." },
+      { tag: 'NEW', date: '01/12/26', title: 'BLOWN APART',
+        text: "Gore, part 3: bodies burst. Bring the machete (or THE SHAPE's knife) DOWN hard for the killing blow and the survivor bursts apart instead of being cut in two: chunks of their real body with wet meat inside, meat lumps, round slices of meat and bone, pieces of bone, a fountain of blood and a lake of it. Hit a body that's already down (or either half of one) with the blade, or punch it hard, and it bursts too. Every piece tumbles, bounces and stays on the floor until you leave the map, and everyone in the room sees the same burst. A sideways killing swing still cuts them in half." },
+      { tag: 'NEW', date: '01/12/26', title: 'STUMPS',
+        text: "Gore, part 2: the cut ends. Where an arm or a head comes off, both ends now show a real cross-section: a domed, wet disc of marbled red muscle with a yellow fat layer, a ragged torn rim and a white ring of bone with dark marrow, with a jagged stub of bone sticking out of an arm. A neck shows the vertebra, the windpipe and the big vessels. The fur round every cut is soaked in blood, on the survivor and on the torn-off part, and both ends keep dripping for a few seconds." },
+      { tag: 'NEW', date: '01/12/26', title: 'BLOOD',
+        text: "Gore, part 1: the blood. It's deep wet red now (no more pink glow). Every hit throws a spray of tumbling blood flecks the way the blow went, and they land and stick. The floor builds up with flecks, splats and pools hit after hit and keeps them until you leave the map. Wounds are painted onto the body exactly where the hit landed, in the fur, and they move with the body: the monster's machete or knife on a survivor, and every survivor weapon on the monster (the AI and THE SHAPE too), with the shotgun blowing open a bigger one. Everyone sees the same wounds; a respawn washes you clean. Rips bleed fully again." },
       { tag: 'FIX', date: '28/11/26', title: 'CARS, COPS AND HANDS',
         text: "The parked cars of Hallowcreek are smaller (survivor-sized) with their hoods shut flush. The police cruisers keep their doors shut, and POLICE / HALLOWCREEK P.D. reads the right way round on both sides. The officer's uniform sits cleanly on him, and he holds his pistol in his own monkey hands. THE SHAPE has clean, pale hands with long fingers. Looking straight down you see only your arms, never the inside of your body." },
       { tag: 'NEW', date: '28/11/26', title: 'HIDE THE VICTORY SCREEN',
@@ -18619,7 +18656,10 @@
       const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
       const ns = 9 + fingerSlots.length;
       const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), acc = new Float32Array(ns), ord = Array.from({ length: ns }, (_, k) => k);
-      const headW = new Float32Array(n), armW = new Float32Array(n);
+      const headW = new Float32Array(n), armW = new Float32Array(n), handW = new Float32Array(n);
+      // (r108) the model's own hands and finger bones are replaced by the faceted low-poly hands (see X53): their
+      // triangles are left out, as long as the chain really ends in a hand bone
+      const dropHands = /hand/i.test(names[L[2]] || '') && /hand/i.test(names[Rr[2]] || '');
       // the neck / jaw weighting is measured on survivor.glb's own shape (1.9 x 1.61 x 1.18, facing +Z)
       const shapeOk = Math.abs(bb.max.y - 0.803) <= 0.05 && Math.abs(bb.min.y + 0.804) <= 0.05 && Math.abs(bb.max.x - 0.95) <= 0.06;
       if (!shapeOk) console.info('[SurvivorGLB] head pivot: not survivor.glb\'s shape, the head follows the model\'s own head bone');
@@ -18631,6 +18671,8 @@
         for (let c = 0; c < 4; c++) { const w = attrC(SW, i, c); if (w > 0) acc[slotFor(Math.round(attrC(SI, i, c)))] += w; }
         let a = 0; for (let k = 3; k < ns; k++) a += acc[k];
         armW[i] = a;
+        let hw = acc[5] + acc[8]; for (let k = 9; k < ns; k++) hw += acc[k];
+        handW[i] = hw;
         if (shapeOk) {
           const body = Math.max(0, 1 - a);
           const cut = 0.17 - 0.22 * z;
@@ -18655,6 +18697,7 @@
       const idx = g.index ? g.index.array : null, tris = idx ? idx.length / 3 : n / 3, all = [], noHead = [];
       for (let t = 0; t < tris; t++) {
         const a = idx ? idx[t * 3] : t * 3, b = idx ? idx[t * 3 + 1] : t * 3 + 1, c = idx ? idx[t * 3 + 2] : t * 3 + 2;
+        if (dropHands && handW[a] + handW[b] + handW[c] >= 1.5) continue;   // (r108: the new hands stand in for these)
         all.push(a, b, c);
         // (your own eyes: your arms and hands only. r104: the torso, belly, chest and collar are all left to the copy
         // everyone else sees (on the body layer, which your headset's eye cameras never draw), so looking straight down
@@ -18683,7 +18726,7 @@
       } catch (e) { }
       console.info(`[SurvivorGLB] forearm radius at the wrist: ${foreR.toFixed(3)} (model units)`);
       survivorRig = { full, arms, bind: { L: { u: P(L[0]), l: P(L[1]), h: P(L[2]) }, R: { u: P(Rr[0]), l: P(Rr[1]), h: P(Rr[2]) } }, local: null, height: H,
-                      shapeOk, fingers: fingerSlots, foreR };            // (the model's forearm radius near the wrist, in its own units)
+                      shapeOk, fingers: fingerSlots, foreR, handsDropped: dropHands };            // (the model's forearm radius near the wrist, in its own units)
       return true;
     }
     // one rigged body (the local player's, or another player's): a SkinnedMesh with its own bones on the shared geometry
@@ -19902,8 +19945,9 @@
       g.fillText(net.status, W - 28, 34, 640); g.textAlign = 'left';
       g.fillStyle = dim; g.fillRect(24, 58, W - 48, 2);
       // tabs
-      [['public', 'PUBLIC ROOM'], ['private', 'PRIVATE ROOM'], ['name', 'NAME'], ['sound', 'SOUND']].forEach(([id, label], k) => {
-        const w = (W - 48 - 3 * 10) / 4, x = 24 + k * (w + 10), y = 72, h = 58;
+      const PC_TABS = [['public', 'PUBLIC ROOM'], ['private', 'PRIVATE ROOM'], ['name', 'NAME'], ['id', 'PLAYER ID'], ['sound', 'SOUND']];
+      PC_TABS.forEach(([id, label], k) => {
+        const w = (W - 48 - (PC_TABS.length - 1) * 10) / PC_TABS.length, x = 24 + k * (w + 10), y = 72, h = 58;
         const on = pcUI.tab === id, hov = uiButton(p, 'tab:' + id, x, y, w, h);
         roundRect(g, x, y, w, h, 8); g.fillStyle = on ? 'rgba(60,200,100,0.35)' : hov ? 'rgba(60,200,100,0.18)' : 'rgba(10,40,20,0.8)'; g.fill();
         g.lineWidth = on ? 3 : 2; g.strokeStyle = on ? green : dim; g.stroke();
@@ -19955,6 +19999,20 @@
         keyboard(262);
         text(`SHOWN ABOVE YOUR HEAD AS: ${playerName()}`, 40, 535, 22);
         text(pcUI.note || '', 40, 570, 21, dim);
+        text(`YOUR PLAYER ID: ${PLAYER_ID}`, 40, 610, 22);
+      } else if (pcUI.tab === 'id') {
+        // (r110) your permanent Player ID, everyone else's in the room, and (developers only) the DEV TEST ROOM
+        text('YOUR PLAYER ID', 40, 168, 24, dim);
+        g.fillStyle = green; g.font = `bold 64px ${UI_FONT}`; g.fillText(PLAYER_ID, 40, 226);
+        text('Made for you on this device the first time you played, and kept for good.', 40, 284, 21, dim);
+        text('Everyone in your room sees it next to your name.', 40, 314, 21, dim);
+        const peers = [...netPeers().values()].filter((r) => r.st);
+        text(net.room ? 'IN ROOM:' : 'NOT IN A ROOM', 40, 362, 22, dim);
+        if (net.room) {
+          const all = [{ n: playerName() + ' (YOU)', pid: PLAYER_ID }, ...peers.map((r) => ({ n: r.st.n, pid: r.st.pid }))];
+          all.slice(0, 8).forEach((s, k) => text(`${String(s.n || '?').slice(0, 16)}  ${s.pid || 'GP-????-????'}`, 40 + (k % 2) * 480, 396 + Math.floor(k / 2) * 30, 21));
+        }
+        if (isDeveloper()) btn('devroom', 40, 530, W - 80, 86, devRoomBusy() ? 'GOING...' : 'DEV TEST ROOM', { size: 34 });
       } else {
         drawVolSlider(g, p, 60, 230, W - 120, 'NOISES / SFX VOLUME', 'sfx', 'pcvol');
         drawVolSlider(g, p, 60, 360, W - 120, 'MUSIC VOLUME', 'music', 'pcvol');
@@ -19981,6 +20039,7 @@
       else if (id === 'join') { if (pcUI.code.length === 4) netJoin('private', pcUI.code); else pcUI.note = 'Type a 4-letter code first.'; }
       else if (id === 'leave') netLeave();
       else if (id === 'save') saveName();
+      else if (id === 'devroom') { if (isDeveloper()) devRoomEnter(); }   // (r110: developers only; the button isn't even drawn for anyone else)
       pcRedraw();
     }
     function saveName() {
@@ -30712,6 +30771,1839 @@
     }
     // (for the tests)
     window.__vh = { VH, hide: () => vhHide(), show: () => vhShow(), active: () => vhActive() };
+
+    // =====================================================================
+    //  GORE PASS 1 (r105): THE BLOOD SYSTEM, matched to the reference gore video
+    //  1. Blood is deep, wet red (no pink glow): drops, splats, the smears on the fur and the ichor all go dark red.
+    //  2. Spray: every hit throws a burst of tumbling, jagged blood flecks the way the blow went; they land and stick.
+    //  3. The floor: dense clusters of irregular flecks and splats that build up hit after hit and stay put until you
+    //     leave the map (1,200 of them per map; the oldest are reused only after that).
+    //  4. Wounds painted onto the body where the hit landed: the monster's machete / knife on a survivor, and every
+    //     survivor weapon (bat, pipe, hatchet, plank, poker, wrench) and the shotgun on the monster (player, AI, THE
+    //     SHAPE). The paint follows the body's own fur (painted into a per-body blood layer over its UVs), so it moves,
+    //     bends and stays with the body. Everyone in the room sees the same wounds (one small 'gvw' event per hit).
+    //     The shotgun blows open a bigger wound. A respawn (or a new match) washes the body clean.
+    //  5. The old "one rip = one small burst" mute is lifted: rips and severs bleed fully again.
+    // =====================================================================
+    const GV = { floorMap: null, cleanArrive: 0, ownWasCaught: false };
+    const GV_RED_DARK = 0x4e0303, GV_RED = 0x8a0606, GV_RED_WET = 0xa30a0a;
+
+    // ---------- 1. the palette: deep red everywhere ----------
+    try {
+      bloodMat.color.setHex(GV_RED_WET);
+      splatMat.color.setHex(0x5e0404); splatMat.opacity = 1;
+      ichorMat.color.setHex(GV_RED); ichorMat.blending = THREE.NormalBlending; ichorMat.opacity = 1; ichorMat.transparent = false; ichorMat.needsUpdate = true;
+      for (const m of kcSplatMats) m.color.setHex(0x450404);
+      kcStainMat.color.setHex(0x3a0303);
+    } catch (e) { console.warn('[GoreV] palette', e); }
+    // the smears on the fur: dark wet blood, no pink glow
+    {
+      const baseASv = addSmears;
+      addSmears = function (inst) {
+        const out = baseASv(inst);
+        for (const sm of out) { try { sm.material.emissive.setHex(0x1c0000); sm.material.color.setHex(0xb02020); sm.material.roughness = 0.26; sm.material.needsUpdate = true; } catch (e) { } }
+        return out;
+      };
+    }
+    // ---------- 5. no more muting: every blood effect runs during a rip ----------
+    try { Object.defineProperty(DMX, 'mute', { get: () => 0, set: () => { }, configurable: true }); } catch (e) { }
+
+    // ---------- 2. the spray: tumbling, jagged flecks ----------
+    const GV_FLECK_N = 900;
+    const gvFleckGeo = (() => {
+      const g = new THREE.IcosahedronGeometry(1, 0), P = g.attributes.position;
+      for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) * (0.6 + Math.random() * 0.8), P.getY(i) * (0.25 + Math.random() * 0.35), P.getZ(i) * (0.6 + Math.random() * 0.8));
+      g.computeVertexNormals();
+      return g;
+    })();
+    const gvFleckMat = new THREE.MeshStandardMaterial({ color: GV_RED, roughness: 0.25, metalness: 0.05, emissive: 0x220000 });
+    const gvFlecks = new THREE.InstancedMesh(gvFleckGeo, gvFleckMat, GV_FLECK_N);
+    gvFlecks.frustumCulled = false; gvFlecks.instanceMatrix.setUsage(THREE.DynamicDrawUsage); gvFlecks.castShadow = false; scene.add(gvFlecks);
+    const _gvM = new THREE.Matrix4(), _gvQ = new THREE.Quaternion(), _gvS = new THREE.Vector3(), _gvE = new THREE.Euler(), _gvZero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const _gvA = new THREE.Vector3(), _gvB = new THREE.Vector3(), _gvC = new THREE.Vector3(), _gvD = new THREE.Vector3(), _gvP = new THREE.Vector3();
+    const gvFleckArr = Array.from({ length: GV_FLECK_N }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), w: new THREE.Vector3(), s: 0.01, t: 0, map: null }));
+    for (let k = 0; k < GV_FLECK_N; k++) gvFlecks.setMatrixAt(k, _gvZero);
+    let gvFleckNext = 0, gvFleckAny = false;
+    function gvSpray(at, dir, n, power) {
+      power = power || 1;
+      _gvD.copy(dir || _gvA.set(0, 0, 0)); _gvD.y = 0;
+      const directed = _gvD.lengthSq() > 1e-6; if (directed) _gvD.normalize();
+      for (let k = 0; k < n; k++) {
+        const f = gvFleckArr[gvFleckNext]; gvFleckNext = (gvFleckNext + 1) % GV_FLECK_N;
+        const sp = (0.7 + Math.random() * 2.6) * power;
+        let vx, vz;
+        if (directed) { vx = _gvD.x * sp + (Math.random() - 0.5) * sp * 1.1; vz = _gvD.z * sp + (Math.random() - 0.5) * sp * 1.1; }
+        else { const a = Math.random() * Math.PI * 2; vx = Math.cos(a) * sp; vz = Math.sin(a) * sp; }
+        f.on = true; f.t = 0; f.map = currentMap;
+        f.p.set(at.x + (Math.random() - 0.5) * 0.04, at.y + (Math.random() - 0.5) * 0.04, at.z + (Math.random() - 0.5) * 0.04);
+        f.v.set(vx, (0.3 + Math.random() * 2.2) * power, vz);
+        f.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        f.w.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30);
+        f.s = (0.004 + Math.random() * 0.011) * (Math.random() < 0.12 ? 1.8 : 1);
+      }
+      gvFleckAny = true;
+    }
+    function updateGvFlecks(dt) {
+      if (!gvFleckAny) return;
+      let any = false;
+      for (let k = 0; k < GV_FLECK_N; k++) {
+        const f = gvFleckArr[k];
+        if (!f.on) continue;
+        if (f.map !== currentMap) { f.on = false; gvFlecks.setMatrixAt(k, _gvZero); continue; }
+        any = true; f.t += dt;
+        f.v.y -= 9.8 * dt; f.v.multiplyScalar(Math.exp(-0.5 * dt));
+        f.p.addScaledVector(f.v, dt);
+        f.r.addScaledVector(f.w, dt);
+        const fl = goreFloor(f.p.x, f.p.z);
+        if (f.p.y <= fl || f.t > 4) {                                        // it lands: a fleck stuck to the floor
+          f.on = false; gvFlecks.setMatrixAt(k, _gvZero);
+          if (f.t <= 4) gvFloorDecal(f.p.x, f.p.z, f.s * (5 + Math.random() * 6), Math.random() < 0.7 ? 0 : 1);
+          continue;
+        }
+        _gvE.set(f.r.x, f.r.y, f.r.z); _gvQ.setFromEuler(_gvE);
+        _gvS.setScalar(f.s); _gvM.compose(f.p, _gvQ, _gvS); gvFlecks.setMatrixAt(k, _gvM);
+      }
+      gvFlecks.instanceMatrix.needsUpdate = true;
+      gvFleckAny = any;
+    }
+
+    // ---------- 3. the floor: clusters of irregular flecks that build up and stay ----------
+    // kind 0: a scatter of small jagged flecks; 1: a lumpy splat with flecks round it; 2: a heavy pool with a ragged edge
+    const gvFloorTex = [0, 1, 2, 3].map((v) => canvasTexture(256, (g, S) => {
+      g.clearRect(0, 0, S, S);
+      g.fillStyle = '#fff';
+      const c = S / 2;
+      const shard = (x, y, r) => {                                         // a jagged fleck: 4-7 corners
+        const n = 4 + ((Math.random() * 4) | 0), a0 = Math.random() * Math.PI * 2;
+        g.beginPath();
+        for (let k = 0; k < n; k++) { const a = a0 + (k / n) * Math.PI * 2, rr = r * (0.45 + Math.random() * 0.75); k ? g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : g.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+        g.closePath(); g.fill();
+      };
+      const lobe = (x, y, rx, ry, a) => { g.beginPath(); g.ellipse(x, y, rx, ry, a, 0, Math.PI * 2); g.fill(); };
+      if (v === 0 || v === 3) {
+        // a scatter: dense in the middle, thinning out
+        const n = v === 0 ? 170 : 240;
+        for (let k = 0; k < n; k++) {
+          const a = Math.random() * Math.PI * 2, d = Math.pow(Math.random(), 0.75) * S * 0.46;
+          shard(c + Math.cos(a) * d, c + Math.sin(a) * d, S * (0.006 + Math.random() * 0.028) * (1 - d / (S * 0.6)));
+        }
+      } else {
+        // a splat (v 1) or a heavy pool (v 2): overlapping lobes, a ragged rim of shards, satellites
+        const lobes = v === 1 ? 9 : 16, spread = v === 1 ? 0.13 : 0.18;
+        for (let k = 0; k < lobes; k++) { const a = Math.random() * Math.PI * 2, d = Math.random() * S * spread; lobe(c + Math.cos(a) * d, c + Math.sin(a) * d, S * (0.07 + Math.random() * 0.09), S * (0.05 + Math.random() * 0.08), a); }
+        for (let k = 0; k < 90; k++) { const a = Math.random() * Math.PI * 2, d = S * (spread + 0.06 + Math.random() * 0.12); shard(c + Math.cos(a) * d, c + Math.sin(a) * d, S * (0.008 + Math.random() * 0.03)); }
+        for (let k = 0; k < 70; k++) { const a = Math.random() * Math.PI * 2, d = S * (0.28 + Math.random() * 0.2); shard(c + Math.cos(a) * d, c + Math.sin(a) * d, S * (0.004 + Math.random() * 0.012)); }
+      }
+    }));
+    for (const t of gvFloorTex) { t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
+    const GV_FLOOR_PER = 300;
+    const gvFloorGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const gvFloor = gvFloorTex.map((map, v) => {
+      const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, alphaMap: map, transparent: true, depthWrite: false, roughness: v === 2 ? 0.12 : 0.3, metalness: 0.06,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -5 - v });
+      const im = new THREE.InstancedMesh(gvFloorGeo, mat, GV_FLOOR_PER);
+      im.frustumCulled = false; im.renderOrder = -1; im.receiveShadow = true; im.raycast = () => { };
+      for (let k = 0; k < GV_FLOOR_PER; k++) { im.setMatrixAt(k, _gvZero); im.setColorAt(k, new THREE.Color(GV_RED_DARK)); }
+      im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      scene.add(im);
+      return { im, next: 0, dirty: false };
+    });
+    const _gvCol = new THREE.Color(), _gvRedC = new THREE.Color(GV_RED), _gvUp = new THREE.Vector3(0, 1, 0);
+    // kind: 0 flecks, 1 splat, 2 pool
+    function gvFloorDecal(x, z, size, kind) {
+      if (!(size > 0.004)) return;
+      const v = kind === 2 ? 2 : kind === 1 ? 1 : (Math.random() < 0.5 ? 0 : 3);
+      const F = gvFloor[v], k = F.next; F.next = (F.next + 1) % GV_FLOOR_PER;
+      _gvQ.setFromAxisAngle(_gvUp, Math.random() * Math.PI * 2);
+      _gvS.set(size * (0.8 + Math.random() * 0.4), 1, size * (0.8 + Math.random() * 0.4));
+      _gvM.compose(_gvP.set(x, goreFloor(x, z) + 0.004 + v * 0.0006, z), _gvQ, _gvS);
+      F.im.setMatrixAt(k, _gvM);
+      // dark and drying at the edges, fresher red on top
+      _gvCol.setHex(v === 2 ? 0x3c0202 : GV_RED_DARK).lerp(_gvRedC, Math.random() * (v === 0 || v === 3 ? 0.7 : 0.35));
+      F.im.setColorAt(k, _gvCol);
+      F.dirty = true;
+    }
+    // a hit's worth of blood under someone: a pool, a splat or two and fleck clusters thrown the way it went
+    function gvFloorHit(at, dir, big) {
+      big = big || 1;
+      const ax = at.x, az = at.z;
+      _gvC.copy(dir || _gvA.set(0, 0, 0)); _gvC.y = 0; const dl = _gvC.length(); if (dl > 1e-6) _gvC.multiplyScalar(1 / dl); else _gvC.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+      gvFloorDecal(ax + (Math.random() - 0.5) * 0.1, az + (Math.random() - 0.5) * 0.1, (0.28 + Math.random() * 0.18) * big, big > 1.4 ? 2 : 1);
+      const n = Math.round(3 + 3 * big);
+      for (let k = 0; k < n; k++) {
+        const d = (0.15 + Math.random() * 0.9) * big, side = (Math.random() - 0.5) * 0.8 * big;
+        gvFloorDecal(ax + _gvC.x * d - _gvC.z * side, az + _gvC.z * d + _gvC.x * side, (0.14 + Math.random() * 0.3) * big, Math.random() < 0.75 ? 0 : 1);
+      }
+    }
+    function gvFloorClear() {
+      for (const F of gvFloor) { for (let k = 0; k < GV_FLOOR_PER; k++) F.im.setMatrixAt(k, _gvZero); F.im.instanceMatrix.needsUpdate = true; F.next = 0; F.dirty = false; }
+    }
+    function updateGvFloor() {
+      if (GV.floorMap !== currentMap) { GV.floorMap = currentMap; gvFloorClear(); }   // a new map: the old map's blood is gone
+      for (const F of gvFloor) if (F.dirty) { F.dirty = false; F.im.instanceMatrix.needsUpdate = true; if (F.im.instanceColor) F.im.instanceColor.needsUpdate = true; }
+    }
+    // every existing blood effect feeds the floor and the spray too
+    {
+      const baseSplatV = bloodSplat;
+      bloodSplat = function (x, z, r) { const out = baseSplatV(x, z, r); try { if (Math.random() < 0.55) gvFloorDecal(x, z, (r || 0.05) * 2.2, r > 0.12 ? 1 : 0); } catch (e) { } return out; };
+      const baseBurstV = bloodBurst;
+      bloodBurst = function (p, n, power) { const out = baseBurstV(p, n, power); try { gvSpray(p, null, Math.round((n || 20) * 1.2), power || 1); gvFloorHit(p, null, Math.min(1.6, 0.6 + (n || 20) / 60)); } catch (e) { } return out; };
+      const baseKcSplatV = kcSplat;
+      kcSplat = function (x, z, size, victim) { const out = baseKcSplatV(x, z, size, victim); try { gvFloorDecal(x, z, size * 1.25, size > 0.4 ? 2 : 0); } catch (e) { } return out; };
+      const baseKcBurstV = kcBloodBurst;
+      kcBloodBurst = function (at, dir, n, victim) { const out = baseKcBurstV(at, dir, n, victim); try { gvSpray(at, dir, Math.round((n || 46) * 1.6), 1.1); } catch (e) { } return out; };
+    }
+
+    // ---------- 4. wounds painted onto the body where the hit landed ----------
+    const GV_PAINT_S = 512;
+    const gvPaintSets = new WeakMap();
+    function gvOverlay(m, tex) {
+      const src = Array.isArray(m.material) ? m.material[0] : m.material;
+      const mat = new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.24, metalness: 0.05, emissive: 0x160000, alphaTest: 0.3,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
+      if (src && src.clippingPlanes) mat.clippingPlanes = src.clippingPlanes;
+      const skinned = !!(m.isSkinnedMesh && m.skeleton);
+      const sm = skinned ? new THREE.SkinnedMesh(m.geometry, mat) : new THREE.Mesh(m.geometry, mat);   // (a baked, torn-off part is a plain mesh)
+      sm.frustumCulled = false; sm.userData.rig = true; sm.userData.gvPaint = true; sm.userData.kcSkip = true; sm.layers.mask = m.layers.mask; sm.raycast = () => { };
+      sm.castShadow = false;
+      m.add(sm); m.updateMatrixWorld(true);
+      if (skinned) { sm.bindMode = m.bindMode; sm.bind(m.skeleton, m.bindMatrix.clone()); }
+      return sm;
+    }
+    // the blood layer of a body: one canvas shared by its meshes (the whole body, its first-person copy...)
+    function gvSetFor(main, extra) {
+      if (!main || !main.isMesh || !main.geometry) return null;
+      let S = gvPaintSets.get(main);
+      if (S) return S;
+      const hasUv = !!main.geometry.attributes.uv && !!main.geometry.index;
+      S = { main, uv: hasUv, canvas: null, g: null, tex: null, overlays: [], blobs: [], painted: false };
+      if (hasUv) {
+        S.canvas = document.createElement('canvas'); S.canvas.width = S.canvas.height = GV_PAINT_S;
+        S.g = S.canvas.getContext('2d');
+        S.tex = new THREE.CanvasTexture(S.canvas); S.tex.colorSpace = THREE.SRGBColorSpace; S.tex.flipY = false;
+        // (glTF UVs: v runs down the texture, the same as the model's own map)
+        const srcMap = (Array.isArray(main.material) ? main.material[0] : main.material)?.map;
+        if (srcMap) S.tex.flipY = !!srcMap.flipY;
+        const list = [main];
+        for (const o of extra || []) if (o && o.isSkinnedMesh && o !== main && !list.includes(o)) list.push(o);
+        if (main.isSkinnedMesh) main.children.forEach((o) => { if (o.isSkinnedMesh && !o.userData.gvPaint && !o.userData.rig && o.skeleton === main.skeleton && o.geometry !== main.geometry && o.geometry.attributes.uv && !(o.material && o.material.side === THREE.BackSide) && !list.includes(o)) list.push(o); });
+        for (const m of list) { try { S.overlays.push(gvOverlay(m, S.tex)); } catch (e) { console.warn('[GoreV] overlay', e); } }
+      }
+      gvPaintSets.set(main, S);
+      return S;
+    }
+    function gvClear(S) {
+      if (!S || !S.painted) return;
+      S.painted = false;
+      if (S.g) { S.g.clearRect(0, 0, GV_PAINT_S, GV_PAINT_S); S.tex.needsUpdate = true; }
+      for (const b of S.blobs) { if (b.parent) b.parent.remove(b); }
+      S.blobs.length = 0;
+    }
+    const gvBlobGeo = new THREE.SphereGeometry(1, 9, 6);
+    const gvBlobMat = new THREE.MeshStandardMaterial({ color: 0x5a0404, roughness: 0.2, metalness: 0.05, emissive: 0x160000 });
+    const _gvV = new THREE.Vector3(), _gvBest = new THREE.Vector3(), _gvWS = new THREE.Vector3();
+    // paint a wound of radius R (metres) at the body point nearest P; returns that point (or null)
+    // How: the skinned surface is sampled (about 1,500 vertices) to find where the blow met the body; that point is taken
+    // back into the model's own rest pose through the skinning of the vertex there, every vertex within the wound's
+    // radius is picked in rest pose (fast even for THE SHAPE's 167k vertices), and the triangles round them are filled
+    // in the blood layer's UV space: the paint stays inside each triangle, so it never bleeds onto other body parts
+    // packed next to it in the texture.
+    const _gvSk = new THREE.Matrix4(), _gvSk2 = new THREE.Matrix4(), _gvSk3 = new THREE.Matrix4();
+    function gvSkinMatrix(m, i, out) {                                      // world <- rest pose, for vertex i
+      const geo = m.geometry, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, sk = m.skeleton;
+      const e = out.elements; e.fill(0);
+      let tot = 0;
+      for (let c = 0; c < 4; c++) {
+        const w = sw.getComponent(i, c); if (!(w > 0)) continue;
+        const b = si.getComponent(i, c), bone = sk.bones[b], inv = sk.boneInverses[b]; if (!bone || !inv) continue;
+        _gvSk2.multiplyMatrices(bone.matrixWorld, inv);
+        const f = _gvSk2.elements; for (let k = 0; k < 16; k++) e[k] += w * f[k];
+        tot += w;
+      }
+      if (tot <= 0) out.identity();
+      else if (Math.abs(tot - 1) > 1e-3) for (let k = 0; k < 16; k++) e[k] /= tot;
+      // world = matrixWorld * bindMatrixInverse * skin * bindMatrix * rest
+      _gvSk3.multiplyMatrices(m.matrixWorld, m.bindMatrixInverse);
+      out.premultiply(_gvSk3).multiply(m.bindMatrix);
+      return out;
+    }
+    const gvHash = (i, seed) => { const x = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453; return x - Math.floor(x); };
+    // opts.soak: the fur round a cut, soaked right through (darkest at the cut, a ragged edge, no gaps)
+    function gvPaint(S, P, R, out, opts) {
+      const soak = !!(opts && opts.soak);
+      const m = S && S.main; if (!m || !m.geometry || !m.geometry.attributes.position) return null;
+      const geo = m.geometry, Pa = geo.attributes.position, n = Pa.count;
+      m.updateMatrixWorld(true);
+      // 1. where the blow met the body: the nearest of ~1,500 skinned samples
+      const stride = Math.max(1, Math.floor(n / 1500));
+      let bd = 1e9, bi = -1;
+      for (let i = 0; i < n; i += stride) {
+        m.getVertexPosition(i, _gvV); _gvV.applyMatrix4(m.matrixWorld);
+        const d = _gvV.distanceToSquared(P);
+        if (d < bd) { bd = d; bi = i; _gvBest.copy(_gvV); }
+      }
+      if (bi < 0 || bd > 0.7 * 0.7) return null;                           // (nothing of this body near the hit)
+      const C = _gvBest;
+      S.painted = true;
+      const skinned = !!(m.isSkinnedMesh && m.skeleton && geo.attributes.skinIndex && geo.attributes.skinWeight);
+      if (S.uv && geo.index) {
+        // 2. the wound in rest pose
+        let rb = R, cx = C.x, cy = C.y, cz = C.z;
+        if (skinned) {
+          gvSkinMatrix(m, bi, _gvSk);
+          const sc = _gvSk.getMaxScaleOnAxis() || 1;
+          rb = R / sc;
+          _gvV.copy(C).applyMatrix4(_gvSk3.copy(_gvSk).invert());
+          cx = _gvV.x; cy = _gvV.y; cz = _gvV.z;
+        } else {
+          _gvV.copy(C).applyMatrix4(_gvSk3.copy(m.matrixWorld).invert()); cx = _gvV.x; cy = _gvV.y; cz = _gvV.z;
+          rb = R / (m.getWorldScale(_gvWS).x || 1);
+        }
+        const R2 = rb * 1.8, R2s = R2 * R2;
+        const D = S.dist && S.dist.length === n ? S.dist : (S.dist = new Float32Array(n).fill(-1));
+        const touched = [];
+        const PA = Pa.array, st = Pa.itemSize || 3;
+        if (Pa.isInterleavedBufferAttribute) {
+          for (let i = 0; i < n; i++) { const dx = Pa.getX(i) - cx, dy = Pa.getY(i) - cy, dz = Pa.getZ(i) - cz, d2 = dx * dx + dy * dy + dz * dz; if (d2 < R2s) { D[i] = Math.sqrt(d2) / rb; touched.push(i); } }
+        } else {
+          for (let i = 0, o = 0; i < n; i++, o += st) { const dx = PA[o] - cx, dy = PA[o + 1] - cy, dz = PA[o + 2] - cz, d2 = dx * dx + dy * dy + dz * dz; if (d2 < R2s) { D[i] = Math.sqrt(d2) / rb; touched.push(i); } }
+        }
+        // 3. the triangles round them, filled in the blood layer
+        const U = geo.attributes.uv, I = geo.index.array, g = S.g, flip = !S.tex.flipY, seed = Math.random() * 1000;
+        const ux = (i) => U.getX(i) * GV_PAINT_S, vy = (i) => (flip ? U.getY(i) : 1 - U.getY(i)) * GV_PAINT_S;
+        g.save(); g.lineJoin = 'round'; g.lineWidth = 1.2;
+        for (let t = 0, tc = I.length; t < tc; t += 3) {
+          const a = I[t], b = I[t + 1], c = I[t + 2];
+          const da = D[a], db = D[b], dc = D[c];
+          if (da < 0 && db < 0 && dc < 0) continue;
+          const d = Math.min(da < 0 ? 9 : da, db < 0 ? 9 : db, dc < 0 ? 9 : dc);
+          const h = gvHash(t, seed), edge = soak ? 0.82 + 0.4 * gvHash(t * 0.37 + 11, seed) : 0.72 + 0.55 * gvHash(t * 0.37 + 11, seed);   // a ragged edge, not a circle
+          let col = null;
+          if (soak && d < edge) {
+            col = h < 0.1 ? `rgb(${(140 + h * 300) | 0},${(6 + h * 40) | 0},${(5 + h * 30) | 0})`   // a few wet glints
+              : `rgb(${(38 + 85 * Math.min(1, d / edge) + 20 * h) | 0},${(h * 4) | 0},${(h * 3) | 0})`;   // nearly black at the cut, red further out
+          } else if (soak) {
+            if (h < 0.18 * (1 - (d - edge) / 1.0)) col = `rgb(${(100 + 60 * h) | 0},3,2)`;
+          } else if (d < edge) {
+            col = h < 0.3 ? `rgb(${(150 + h * 120) | 0},${(6 + h * 20) | 0},${(5 + h * 12) | 0})`   // wet, fresh red on top
+              : `rgb(${(62 + 55 * d + 25 * h) | 0},${(h * 6) | 0},${(h * 5) | 0})`;               // soaked dark in the middle
+          } else if (h < 0.26 * (1 - (d - edge) / 1.1)) {
+            col = `rgb(${(105 + 70 * h) | 0},${(4 + h * 8) | 0},${(3 + h * 6) | 0})`;               // the spatter round it
+          }
+          if (!col) continue;
+          g.fillStyle = g.strokeStyle = col;
+          g.beginPath(); g.moveTo(ux(a), vy(a)); g.lineTo(ux(b), vy(b)); g.lineTo(ux(c), vy(c)); g.closePath();
+          g.fill(); g.stroke();
+        }
+        g.restore();
+        for (const i of touched) D[i] = -1;
+        S.tex.needsUpdate = true;
+      } else {
+        // (no UVs in the file: blood blots stuck to the bone under the wound)
+        const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+        let bone = null;
+        if (skinned) { let w = -1, b = 0; for (let c = 0; c < 4; c++) { const ww = sw.getComponent(bi, c); if (ww > w) { w = ww; b = si.getComponent(bi, c); } } bone = m.skeleton.bones[b] || null; }
+        const host = bone || m;
+        for (let k = 0; k < 7; k++) {
+          const b = new THREE.Mesh(gvBlobGeo, gvBlobMat); b.userData.kcSkip = true; b.castShadow = false; b.raycast = () => { };
+          const hs = host.getWorldScale(_gvWS).x || 1, r = R * (0.25 + Math.random() * 0.45) / hs;
+          b.scale.set(r, r * 0.35, r * (0.7 + Math.random() * 0.6));
+          b.position.copy(host.worldToLocal(_gvV.set(C.x + (Math.random() - 0.5) * R, C.y + (Math.random() - 0.5) * R, C.z + (Math.random() - 0.5) * R)));
+          b.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+          b.layers.mask = m.layers.mask;
+          host.add(b); S.blobs.push(b);
+        }
+      }
+      return out ? out.copy(C) : C;
+    }
+    // who's who: the body (and its first-person copy) of a survivor or a monster, as this screen draws them
+    function gvSurvivorSet(inst) { return inst && inst.mesh ? gvSetFor(inst.mesh, inst.armsMesh ? [inst.armsMesh] : []) : null; }
+    function gvMonsterSets(I) {
+      const out = [];
+      if (!I) return out;
+      try { if (I.mesh) out.push(gvSetFor(I.mesh, [])); } catch (e) { }
+      try { const T = I.shapeTwin; if (T && T.mesh) out.push(gvSetFor(T.mesh, T.fp ? [T.fp] : [])); } catch (e) { }
+      return out.filter(Boolean);
+    }
+    function gvVisibleSets(sets) {
+      // paint the one(s) on screen first (THE SHAPE stands in for monster.glb on Hallowcreek), the rest too so a swap keeps the wounds
+      return sets.slice().sort((a, b) => (b.main.visible && b.main.parent ? 1 : 0) - (a.main.visible && a.main.parent ? 1 : 0));
+    }
+    // a wound on a body: paint it, then the blood flies and lands
+    function gvWound(sets, P, R, dir, big, quiet) {
+      let at = null;
+      for (const S of gvVisibleSets(sets)) { const c = gvPaint(S, P, R, _gvC); if (c && !at) at = c.clone(); }
+      const from = at || P;
+      if (!quiet) {
+        gvSpray(from, dir, Math.round(36 * big), 0.9 + 0.25 * big);
+        gvFloorHit(_gvP.set(from.x, from.y, from.z), dir, big);
+      }
+      return at;
+    }
+    // ---------- sending and receiving the wounds ----------
+    function gvSend(v, k, P, ref, big, dx, dz) {
+      try { r67Send({ t: 'gvw', v, k, o: [r3(P.x - ref.x), r3(P.y - ref.y), r3(P.z - ref.z)], b: r3(big), d: [r3(dx || 0), r3(dz || 0)], m: currentMap }); } catch (e) { }
+    }
+    function gvOwnHead(out) { try { if (headWorld(out)) return out; } catch (e) { } return camera.getWorldPosition(out); }
+    function netOnGoreWound(id, d) {
+      if (!d || d.m !== currentMap || !Array.isArray(d.o)) return;
+      const big = Math.min(3, Math.max(0.5, +d.b || 1)), dir = _gvD.set(+(d.d && d.d[0]) || 0, 0, +(d.d && d.d[1]) || 0);
+      const R = (d.k === 's' ? 0.05 : 0.075) * big;
+      const off = _gvA.set(+d.o[0] || 0, +d.o[1] || 0, +d.o[2] || 0);
+      if (d.k === 'ai') {
+        if (!(ai && ai.active && ai.map === currentMap) || typeof monAI === 'undefined' || !monAI) return;
+        gvWound(gvMonsterSets(monAI), _gvB.copy(ai.pos).add(off), R, dir, big);
+        return;
+      }
+      if (d.v === netSelfId()) {
+        gvOwnHead(_gvB).add(off);
+        if (d.k === 's' && playerRole === 'survivor' && survivorRig && survivorRig.local) gvWound([gvSurvivorSet(survivorRig.local)].filter(Boolean), _gvB, R, dir, big);
+        else if (d.k === 'm' && playerRole === 'monster' && typeof monMe !== 'undefined' && monMe) gvWound(gvMonsterSets(monMe), _gvB, R, dir, big);
+        return;
+      }
+      const r = netPeers().get(d.v); if (!r) return;
+      _gvB.copy(r.pos).add(off);
+      if (d.k === 's') gvWound([gvSurvivorSet(r.rig)].filter(Boolean), _gvB, R, dir, big);
+      else if (d.k === 'm') gvWound(gvMonsterSets(r.monGlb), _gvB, R, dir, big);
+    }
+    {
+      const baseEvtV = netOnEvent;
+      netOnEvent = function (id, d) {
+        if (d && typeof d === 'object' && d.t === 'gvw') { try { netOnGoreWound(id, d); } catch (e) { console.warn('[GoreV] wound', e); } return; }
+        return baseEvtV(id, d);
+      };
+    }
+    // ---------- the monster's blade on a survivor (the machete / THE SHAPE's knife, and the machete's sever) ----------
+    {
+      const baseDDv = dealDamage;
+      dealDamage = function (peerId, dmg, dirX, dirZ) {
+        const out = baseDDv(peerId, dmg, dirX, dirZ);
+        try {
+          const r = netPeers().get(peerId);
+          if (r && r.st && r.st.r === 's' && r.rig) {
+            // where the blade met them: the blade tip this frame (or their chest)
+            const tip = netState().tip;
+            if (tip && tip.distanceTo(r.pos) < 0.9) _gvA.copy(tip); else _gvA.set(r.pos.x, r.pos.y - 0.25, r.pos.z);
+            const big = dmg >= 50 ? 1.5 : 1, R = 0.05 * big;
+            const at = gvWound([gvSurvivorSet(r.rig)].filter(Boolean), _gvA, R, _gvD.set(dirX || 0, 0, dirZ || 0), big);
+            gvSend(peerId, 's', at || _gvA, r.pos, big, dirX, dirZ);
+          }
+        } catch (e) { console.warn('[GoreV] blade', e); }
+        return out;
+      };
+    }
+    // ---------- a survivor's weapon on the monster (bat, pipe, hatchet, plank, poker, wrench) ----------
+    {
+      const baseWH = weaponHits;
+      weaponHits = function (w, dt) {
+        const flinch = new Map();
+        for (const [id, r] of netPeers()) flinch.set(id, r.monFlinchT || 0);
+        const aiCool0 = w.aiCool, ptx = w.prevTip.x, ptz = w.prevTip.z;
+        const out = baseWH(w, dt);
+        try {
+          const dirX = _wpT.x - ptx, dirZ = _wpT.z - ptz;
+          for (const [id, r] of netPeers()) {
+            if (!(r.monFlinchT >= 0.449) || (flinch.get(id) || 0) >= 0.449) continue;        // (just hit, this frame)
+            const big = w.kind === 'hatchet' ? 1.3 : 1;
+            const at = gvWound(gvMonsterSets(r.monGlb), _gvA.copy(_wpT), 0.075 * big, _gvD.set(dirX, 0, dirZ), big);
+            gvSend(id, 'm', at || _wpT, r.pos, big, dirX, dirZ);
+          }
+          if (w.aiCool > aiCool0 + 1 && ai && ai.active && typeof monAI !== 'undefined' && monAI) {
+            const at = gvWound(gvMonsterSets(monAI), _gvA.copy(_wpT), 0.075, _gvD.set(dirX, 0, dirZ), 1);
+            gvSend('AI', 'ai', at || _wpT, ai.pos, 1, dirX, dirZ);
+          }
+        } catch (e) { console.warn('[GoreV] weapon', e); }
+        return out;
+      };
+    }
+    // ---------- the shotgun on the monster: a bigger wound where the shot went in ----------
+    const _gvSM = new THREE.Vector3(), _gvSD = new THREE.Vector3(), _gvST = new THREE.Vector3();
+    function gvRayPoint(target, out) {                                      // the point on the shot's line nearest the target
+      _gvST.subVectors(target, _gvSM); const along = _gvST.dot(_gvSD);
+      if (along < 0 || along > 16) return null;
+      const miss = _gvST.addScaledVector(_gvSD, -along).length();
+      if (miss > 0.42 + along * 0.07) return null;
+      return out.copy(_gvSM).addScaledVector(_gvSD, along);
+    }
+    {
+      const baseFireV = fireStunGun;
+      fireStunGun = function (sg, i) {
+        const loaded = sg && sg.shells > 0, wasStunned = ai.state === 'stunned';
+        const out = baseFireV(sg, i);
+        if (!loaded) return out;
+        try {
+          sg.gun.group.updateMatrixWorld(true);
+          _gvSM.set(0, 0.04, -0.58).applyMatrix4(sg.gun.group.matrixWorld);
+          _gvSD.set(0, 0, -1).applyQuaternion(sg.gun.group.getWorldQuaternion(_gvQ)).normalize();
+          for (const [id, rp] of netPeers()) {
+            const s = rp.st;
+            if (!s || s.r !== 'm' || s.m !== currentMap || s.stn) continue;
+            let p = null;
+            for (const h of [-0.2, 0, -0.4]) { p = gvRayPoint(_gvB.set(rp.pos.x, rp.pos.y + h, rp.pos.z), _gvA); if (p) break; }
+            if (!p) continue;
+            const at = gvWound(gvMonsterSets(rp.monGlb), p, 0.075 * 2.2, _gvSD, 2.2);
+            gvSend(id, 'm', at || p, rp.pos, 2.2, _gvSD.x, _gvSD.z);
+          }
+          if (!wasStunned && ai.state === 'stunned' && typeof monAI !== 'undefined' && monAI) {
+            const p = gvRayPoint(_gvB.set(ai.pos.x, ai.pos.y + AI_HEAD_H * 0.65, ai.pos.z), _gvA) || _gvA.set(ai.pos.x, ai.pos.y + AI_HEAD_H * 0.65, ai.pos.z);
+            const at = gvWound(gvMonsterSets(monAI), p, 0.075 * 2.2, _gvSD, 2.2);
+            gvSend('AI', 'ai', at || p, ai.pos, 2.2, _gvSD.x, _gvSD.z);
+          }
+        } catch (e) { console.warn('[GoreV] shotgun', e); }
+        return out;
+      };
+    }
+    // ---------- washing clean: a respawn, a new match ----------
+    function gvClearInst(main) { const S = main && gvPaintSets.get(main); if (S) gvClear(S); }
+    function gvClearMonster(I) { if (!I) return; gvClearInst(I.mesh); if (I.shapeTwin) gvClearInst(I.shapeTwin.mesh); }
+    function updateGvClean() {
+      // you: a fresh life
+      const cg = !!caught;
+      if (GV.ownWasCaught && !cg && survivorRig && survivorRig.local) gvClearInst(survivorRig.local.mesh);
+      GV.ownWasCaught = cg;
+      // the others: back on their feet (dead -> alive), or a new role
+      for (const r of netPeers().values()) {
+        const s = r.st; if (!s) continue;
+        const alive = (+s.hp || 0) > 0, role = s.r;
+        if ((r.gvAlive === false && alive) || (r.gvRole && r.gvRole !== role) || (r.gvMap && r.gvMap !== s.m)) {
+          if (r.rig) gvClearInst(r.rig.mesh);
+          gvClearMonster(r.monGlb);
+        }
+        r.gvAlive = alive; r.gvRole = role; r.gvMap = s.m;
+      }
+    }
+    function gvCleanAll() {
+      try { if (survivorRig && survivorRig.local) gvClearInst(survivorRig.local.mesh); } catch (e) { }
+      try { if (typeof monMe !== 'undefined') gvClearMonster(monMe); if (typeof monAI !== 'undefined') gvClearMonster(monAI); } catch (e) { }
+      for (const r of netPeers().values()) { try { if (r.rig) gvClearInst(r.rig.mesh); gvClearMonster(r.monGlb); } catch (e) { } }
+    }
+    // ---------- every frame ----------
+    {
+      const baseNetGV = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetGV(dt);
+        try { updateGvFlecks(dt); updateGvFloor(); updateGvClean(); }
+        catch (e) { if (!GV.warned) { GV.warned = true; console.warn('[GoreV]', e); } }
+        return r;
+      };
+      const baseArrGV = arrive;
+      arrive = function (id) { const r = baseArrGV(id); try { gvCleanAll(); gvFloorClear(); } catch (e) { } return r; };
+    }
+    // (for the tests)
+    window.__gv = { GV, spray: (p, d, n) => gvSpray(p, d, n), floorHit: (p, d, b) => gvFloorHit(p, d, b), floor: gvFloor, flecks: gvFleckArr, paint: gvPaint, setFor: gvSetFor, onWound: netOnGoreWound };
+
+    // =====================================================================
+    //  GORE PASS 2 (r106): STUMPS AND SEVERED PARTS, matched to the reference gore video
+    //  1. Every cut end (the shoulder or neck socket on the survivor, and the cut end of the torn-off arm or head) is a
+    //     real cross-section: a domed, wet disc of marbled red muscle with a yellow fat layer and a thin skin edge, a
+    //     ragged torn rim, and the bone: a white ring with dark marrow in the middle, and a jagged stub of bone sticking
+    //     out of an arm. A neck shows the vertebra (with the spinal canal), the windpipe and the big vessels.
+    //  2. The fur round every cut is soaked in blood (dark at the cut, ragged red further out), on the survivor's body
+    //     and on the torn-off part, painted into the same blood layer as the wounds (everyone sees it; a respawn washes it).
+    //  3. Both ends keep bleeding for a few seconds: drips from the socket and from the part, as it swings in the
+    //     monster's fist and after it lands.
+    // =====================================================================
+    const ST2 = { drips: [] };
+    // ---------- the cross-section pictures ----------
+    function st2Section(neck) {
+      return canvasTexture(512, (g, S) => {
+        const c = S / 2, R = S * 0.49;
+        g.clearRect(0, 0, S, S);
+        const disc = (r, col, x = c, y = c) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+        const ragged = (r, jag, col) => {                                   // a slightly lumpy ring edge
+          g.fillStyle = col; g.beginPath();
+          const jr = Array.from({ length: 64 }, () => r * (1 - jag * Math.random()));
+          for (let k = 0; k <= 64; k++) { const a = (k / 64) * Math.PI * 2, rr = jr[k % 64]; k ? g.lineTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr) : g.moveTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr); }
+          g.closePath(); g.fill();
+        };
+        // the skin edge, the fat under it, the muscle
+        disc(R, '#3a0a06');
+        ragged(R * 0.96, 0.02, '#c8966c');
+        ragged(R * 0.935, 0.025, '#a8664e');
+        ragged(R * 0.91, 0.03, '#8e1010');
+        // muscle bundles: darker and lighter red lobes, divided by pale fascia
+        g.save(); g.beginPath(); g.arc(c, c, R * 0.88, 0, Math.PI * 2); g.clip();
+        for (let k = 0; k < 26; k++) {
+          const a = Math.random() * Math.PI * 2, d = Math.random() * R * 0.7, x = c + Math.cos(a) * d, y = c + Math.sin(a) * d;
+          const shade = Math.random();
+          g.fillStyle = shade < 0.4 ? '#6e0a0a' : shade < 0.8 ? '#a01818' : '#b8302a';
+          g.beginPath(); g.ellipse(x, y, R * (0.12 + Math.random() * 0.16), R * (0.08 + Math.random() * 0.12), Math.random() * Math.PI, 0, Math.PI * 2); g.fill();
+        }
+        // the fibres
+        for (let k = 0; k < 420; k++) {
+          const a = Math.random() * Math.PI * 2, d = Math.random() * R * 0.82, x = c + Math.cos(a) * d, y = c + Math.sin(a) * d, L = R * (0.03 + Math.random() * 0.08), t = a + Math.PI / 2 + (Math.random() - 0.5) * 0.6;
+          g.strokeStyle = Math.random() < 0.5 ? 'rgba(60,0,0,0.45)' : 'rgba(200,70,60,0.35)'; g.lineWidth = 1 + Math.random() * 1.5;
+          g.beginPath(); g.moveTo(x - Math.cos(t) * L, y - Math.sin(t) * L); g.lineTo(x + Math.cos(t) * L, y + Math.sin(t) * L); g.stroke();
+        }
+        // fascia and fat seams between the bundles
+        for (let k = 0; k < 14; k++) {
+          g.strokeStyle = Math.random() < 0.5 ? 'rgba(235,205,170,0.75)' : 'rgba(225,160,140,0.6)'; g.lineWidth = 1.5 + Math.random() * 2.5;
+          let a = Math.random() * Math.PI * 2, d = R * (0.2 + Math.random() * 0.2);
+          g.beginPath(); g.moveTo(c + Math.cos(a) * d, c + Math.sin(a) * d);
+          for (let j = 0; j < 5; j++) { a += (Math.random() - 0.5) * 0.5; d += R * (0.08 + Math.random() * 0.06); g.lineTo(c + Math.cos(a) * d, c + Math.sin(a) * d); }
+          g.stroke();
+        }
+        // fat specks
+        for (let k = 0; k < 60; k++) { const a = Math.random() * Math.PI * 2, d = Math.random() * R * 0.8; disc(1 + Math.random() * 3.5, 'rgba(240,215,180,0.8)', c + Math.cos(a) * d, c + Math.sin(a) * d); }
+        g.restore();
+        if (!neck) {
+          // the arm bone: a white ring of cortex, dark spongy marrow in it
+          const br = R * 0.27;
+          disc(br * 1.12, '#5a0c08');
+          disc(br, '#f1e8d4');
+          disc(br * 0.93, '#e2d6bc');
+          disc(br * 0.62, '#7a1812');
+          for (let k = 0; k < 40; k++) { const a = Math.random() * Math.PI * 2, d = Math.random() * br * 0.55; disc(1.5 + Math.random() * 3, Math.random() < 0.5 ? '#a8402e' : '#4a0806', c + Math.cos(a) * d, c + Math.sin(a) * d); }
+          // a vessel or two
+          for (let k = 0; k < 3; k++) { const a = Math.random() * Math.PI * 2, d = R * (0.4 + Math.random() * 0.3); disc(R * 0.035, '#e8c4b0', c + Math.cos(a) * d, c + Math.sin(a) * d); disc(R * 0.022, '#250000', c + Math.cos(a) * d, c + Math.sin(a) * d); }
+        } else {
+          // the neck: the vertebra at the back (the top of the picture is the back of the neck), the windpipe at the front
+          const vy = c - R * 0.3, vr = R * 0.24;
+          disc(vr * 1.12, '#5a0c08', c, vy);
+          g.fillStyle = '#efe5cf'; g.beginPath(); g.ellipse(c, vy, vr * 1.25, vr, 0, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#e0d2b6'; g.beginPath(); g.moveTo(c - vr * 0.25, vy - vr * 0.4); g.lineTo(c, vy - vr * 1.8); g.lineTo(c + vr * 0.25, vy - vr * 0.4); g.fill();   // the spine of it
+          disc(vr * 0.42, '#3a0604', c, vy - vr * 0.1);                       // the spinal canal
+          disc(vr * 0.22, '#d8c8a0', c, vy - vr * 0.1);                       // (the cord)
+          // the windpipe: a pale ring of cartilage round a dark hole
+          const ty = c + R * 0.4, tr = R * 0.2;
+          disc(tr, '#e8c8c0', c, ty); disc(tr * 0.78, '#d0a8a0', c, ty); disc(tr * 0.6, '#1a0202', c, ty);
+          // the gullet behind it, and the two big vessels either side
+          g.fillStyle = '#9a3a3a'; g.beginPath(); g.ellipse(c, ty - tr * 1.5, tr * 0.7, tr * 0.35, 0, 0, Math.PI * 2); g.fill();
+          for (const sx of [-1, 1]) { disc(R * 0.1, '#e0b8a8', c + sx * R * 0.42, c + R * 0.12); disc(R * 0.075, '#200000', c + sx * R * 0.42, c + R * 0.12); disc(R * 0.06, '#c4a0a0', c + sx * R * 0.3, c + R * 0.25); disc(R * 0.04, '#2a0000', c + sx * R * 0.3, c + R * 0.25); }
+        }
+        // wet: a few bright highlights of fresh blood
+        for (let k = 0; k < 30; k++) { const a = Math.random() * Math.PI * 2, d = Math.random() * R * 0.86; disc(1 + Math.random() * 5, 'rgba(200,20,20,0.55)', c + Math.cos(a) * d, c + Math.sin(a) * d); }
+      });
+    }
+    const st2Tex = [st2Section(false), st2Section(true)];
+    for (const t of st2Tex) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; }
+    const st2MeatMat = st2Tex.map((map) => new THREE.MeshStandardMaterial({ map, roughness: 0.26, metalness: 0.06, emissive: 0x0e0000, side: THREE.DoubleSide }));
+    const st2RimMat = new THREE.MeshStandardMaterial({ color: 0x5c0707, roughness: 0.35, metalness: 0.05, emissive: 0x0a0000 });
+    const st2BoneMat = new THREE.MeshStandardMaterial({ color: 0xece2cc, roughness: 0.45, metalness: 0.02 });
+    const st2MarrowMat = new THREE.MeshStandardMaterial({ color: 0x5a0d09, roughness: 0.55 });
+    // ---------- the shapes ----------
+    const st2Keep = (geo) => { geo.dispose = () => { }; return geo; };      // (shared by every cap: never thrown away with a piece)
+    // the domed face: rings from the middle out, bulging 0.22 at the centre, the picture laid flat over it
+    const st2DomeGeo = st2Keep((() => {
+      const g = new THREE.RingGeometry(0.0001, 1, 36, 6), P = g.attributes.position;
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), r2 = Math.min(1, x * x + y * y); P.setZ(i, 0.22 * (1 - r2) * (0.92 + Math.random() * 0.16) + (r2 > 0.85 ? (Math.random() - 0.5) * 0.04 : 0)); }
+      g.rotateX(-Math.PI / 2); g.computeVertexNormals();
+      return g;
+    })());
+    // the torn rim: a lumpy, jagged ring of flesh round the edge
+    const st2RimGeo = st2Keep((() => {
+      const g = new THREE.TorusGeometry(1, 0.1, 6, 40), P = g.attributes.position;
+      for (let i = 0; i < P.count; i++) { const k = 0.85 + Math.random() * 0.45; P.setXYZ(i, P.getX(i) * (0.99 + Math.random() * 0.03), P.getY(i) * (0.99 + Math.random() * 0.03), P.getZ(i) * k); }
+      g.rotateX(-Math.PI / 2); g.computeVertexNormals();
+      return g;
+    })());
+    // the bone stub: a short tube of bone with a broken, jagged end
+    const st2BoneGeo = st2Keep((() => {
+      const g = new THREE.CylinderGeometry(0.25, 0.27, 0.4, 14, 3, true), P = g.attributes.position;
+      for (let i = 0; i < P.count; i++) if (P.getY(i) > 0.19) P.setY(i, P.getY(i) - Math.random() * 0.16);
+      g.translate(0, 0.2, 0); g.computeVertexNormals();
+      return g;
+    })());
+    const st2BoneEndGeo = st2Keep(new THREE.CircleGeometry(0.235, 14).rotateX(-Math.PI / 2).translate(0, 0.33, 0));
+    // ---------- the cap (replaces the flat disc everywhere: survivor sockets, torn-off parts) ----------
+    const st2Pool = [[], []];
+    dmxCap = function (neck) {
+      const k = neck ? 1 : 0;
+      let g = st2Pool[k].pop();
+      if (!g) {
+        g = new THREE.Group(); g.userData.dmxCap = true; g.userData.st2 = k;
+        const face = new THREE.Mesh(st2DomeGeo, st2MeatMat[k]); g.add(face);
+        const rim = new THREE.Mesh(st2RimGeo, st2RimMat); rim.scale.set(0.97, 0.55, 0.97); rim.position.y = 0.02; g.add(rim);
+        if (!neck) {
+          const bone = new THREE.Mesh(st2BoneGeo, st2BoneMat); bone.scale.set(0.95, 0.75, 0.95); bone.position.y = 0.05; g.add(bone);
+          const marrow = new THREE.Mesh(st2BoneEndGeo, st2MarrowMat); marrow.scale.set(0.95, 0.75, 0.95); marrow.position.y = 0.05; g.add(marrow);
+        } else {
+          // the end of the vertebra standing proud at the back of the neck
+          const v = new THREE.Mesh(st2BoneGeo, st2BoneMat); v.scale.set(0.9, 0.35, 0.75); v.position.set(0, 0.08, -0.3); g.add(v);
+          const ve = new THREE.Mesh(st2BoneEndGeo, st2MarrowMat); ve.scale.set(0.9, 0.35, 0.75); ve.position.set(0, 0.08, -0.3); g.add(ve);
+        }
+        g.traverse((o) => { if (o.isMesh) { o.userData.kcSkip = true; o.castShadow = false; o.raycast = () => { }; } });
+      }
+      g.rotation.set(0, 0, 0); g.children[0].rotation.y = Math.random() * Math.PI * 0.2 - 0.1;
+      g.visible = true;
+      return g;
+    };
+    dmxFreeCap = function (g) {
+      if (!g) return;
+      if (g.parent) g.parent.remove(g);
+      g.visible = false; g.scale.setScalar(1); g.position.set(0, 0, 0); g.quaternion.identity();
+      const k = g.userData.st2;
+      if (k === 0 || k === 1) { if (st2Pool[k].length < 16) st2Pool[k].push(g); }
+    };
+    // ---------- the soaked fur round the cut, and the bleeding ----------
+    const _st2A = new THREE.Vector3(), _st2B = new THREE.Vector3();
+    function st2PieceMesh(g) {
+      let m = null;
+      g.traverse((o) => { if (!m && o.isMesh && !o.userData.kcSkip && !o.userData.gvPaint && !o.userData.rig && !o.parent.userData.dmxCap && o.geometry && o.geometry.attributes.uv && o.geometry.index) m = o; });
+      return m;
+    }
+    function st2Drip(pos, secs, rate) { ST2.drips.push({ pos, until: performance.now() + secs * 1000, rate }); if (ST2.drips.length > 24) ST2.drips.shift(); }
+    {
+      const baseFxS2 = goreRipFx;
+      goreRipFx = function (r, part, at, hold) {
+        // the socket: soak the body round it now, while the limb is still on (the soak is on the torso's own fur)
+        let inst = null, bone = null;
+        try {
+          inst = r ? r.rig : (survivorRig && survivorRig.local);
+          const B = inst && inst.bones; bone = B ? (part === 'H' ? B.head : B[part] && B[part].u) : null;
+          if (inst && inst.mesh && bone) {
+            const S = gvSurvivorSet(inst);
+            bone.getWorldPosition(_st2A);
+            if (S) gvPaint(S, _st2A, part === 'H' ? 0.06 : 0.065, null, { soak: true });
+          }
+        } catch (e) { console.warn('[GoreS] socket', e); }
+        const n0 = gorePieces.length, last0 = gorePieces[n0 - 1];
+        const out = baseFxS2(r, part, at, hold);
+        try {
+          // the torn-off part: soak its cut end
+          const pc = gorePieces[gorePieces.length - 1];
+          if (pc && pc !== last0 && pc.part === part && pc.g) {
+            pc.g.updateMatrixWorld(true);
+            const m = st2PieceMesh(pc.g), cut = pc.g.userData.cut;
+            if (m && cut) {
+              const S = gvSetFor(m, []);
+              if (S) gvPaint(S, pc.g.localToWorld(_st2B.copy(cut)), part === 'H' ? 0.055 : 0.07, null, { soak: true });
+            }
+            // it keeps bleeding from its cut end for a while
+            if (cut) { const g = pc.g, c = cut.clone(); st2Drip((o) => (g.parent && pc.map === currentMap ? g.localToWorld(o.copy(c)) : null), 6, 10); }
+          }
+          // ...and so does the socket
+          if (bone) { const b = bone, who = r; st2Drip((o) => ((who ? !!(who.rig && who.rig.mesh && who.rig.mesh.parent) : playerRole === 'survivor') ? b.getWorldPosition(o) : null), 7, 9); }
+        } catch (e) { console.warn('[GoreS] piece', e); }
+        return out;
+      };
+    }
+    // a piece thrown away for good: its blood layer goes with it
+    {
+      const baseDPs2 = dropPiece;
+      dropPiece = function (pc, remove) {
+        const g = pc && pc.g;
+        const out = baseDPs2(pc, remove);
+        try {
+          if (remove && g && !gorePieces.includes(pc)) g.traverse((o) => { if (o.userData && o.userData.gvPaint && o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+        } catch (e) { }
+        return out;
+      };
+    }
+    const _st2P = new THREE.Vector3();
+    function updateSt2(dt) {
+      const now = performance.now();
+      for (let i = ST2.drips.length - 1; i >= 0; i--) {
+        const d = ST2.drips[i];
+        if (now > d.until) { ST2.drips.splice(i, 1); continue; }
+        if (Math.random() > dt * d.rate * Math.min(1, (d.until - now) / 3000 + 0.3)) continue;
+        const p = d.pos(_st2P);
+        if (!p || !Number.isFinite(p.x)) continue;
+        bloodDrop(p.x + (Math.random() - 0.5) * 0.02, p.y - 0.01, p.z + (Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.25, -0.15 - Math.random() * 0.2, (Math.random() - 0.5) * 0.25, 0.006 + Math.random() * 0.006);
+      }
+    }
+    {
+      const baseNetS2 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetS2(dt);
+        try { updateSt2(dt); } catch (e) { if (!ST2.warned) { ST2.warned = true; console.warn('[GoreS]', e); } }
+        return r;
+      };
+      const baseArrS2 = arrive;
+      arrive = function (id) { ST2.drips.length = 0; return baseArrS2(id); };
+    }
+    window.__st2 = { ST2, cap: (n) => dmxCap(n), free: (g) => dmxFreeCap(g) };
+
+    // =====================================================================
+    //  GORE PASS 3 (r107): BURSTING INTO CHUNKS, matched to the reference gore video
+    //  1. A survivor's body can burst apart: the real model is broken into a dozen chunks of fur and skin (each open
+    //     chunk shows wet meat inside), with meat lumps, round slices of meat (muscle, fat and bone, like the cut ends),
+    //     pieces of bone, a fountain of blood and heavy splatter. Every piece tumbles, bounces, rolls to a stop and
+    //     stays on the floor until you leave the map (the oldest go once there are too many).
+    //  2. What bursts a body (the monster's finishers):
+    //     - a killing blow from the machete / THE SHAPE's knife brought DOWN hard (an overhead smash) bursts them
+    //       instead of cutting them in half (a sideways killing swing still cuts them in two);
+    //     - hitting a body that's already down (a dead survivor, or either half of one) with the blade, or a hard
+    //       punch with the free fist, bursts it.
+    //  3. Shared: everyone in the room sees the same body burst ('gib' event); the pieces then fly on each screen.
+    // =====================================================================
+    const GIB = { list: [], max: 190, pending: new Map(), mats: new Map(), hide: new Map(), prevTip: new THREE.Vector3(), tipOk: false, prevHand: [new THREE.Vector3(), new THREE.Vector3()], handOk: [false, false], cool: 0 };
+    // ---------- the shared pieces: meat lumps, bone, slices ----------
+    const gibLumpGeos = [0, 1, 2, 3].map(() => {
+      const g = new THREE.DodecahedronGeometry(1, 1), P = g.attributes.position;
+      const sx = 0.7 + Math.random() * 0.6, sy = 0.5 + Math.random() * 0.4, sz = 0.7 + Math.random() * 0.6;
+      for (let i = 0; i < P.count; i++) { const k = 0.8 + Math.random() * 0.35; P.setXYZ(i, P.getX(i) * sx * k, P.getY(i) * sy * k, P.getZ(i) * sz * k); }
+      g.computeVertexNormals(); g.dispose = () => { };
+      return g;
+    });
+    const gibLumpMat = new THREE.MeshStandardMaterial({ color: 0xc23a36, map: meatTex.map, normalMap: meatTex.normal, roughness: 0.3, metalness: 0.04, emissive: 0x120000 });
+    const gibFatMat = new THREE.MeshStandardMaterial({ color: 0xe4c08c, roughness: 0.4, metalness: 0.02 });
+    const gibBoneShaft = new THREE.CylinderGeometry(0.16, 0.13, 1, 8); gibBoneShaft.dispose = () => { };
+    const gibBoneKnob = new THREE.SphereGeometry(0.28, 10, 8); gibBoneKnob.dispose = () => { };
+    const gibSliceGeo = new THREE.CylinderGeometry(1, 1, 0.32, 22, 1, false); gibSliceGeo.dispose = () => { };
+    const gibSliceMats = [st2RimMat, st2MeatMat[0], st2MeatMat[0]];       // (side, top, bottom: the cut-end picture on both faces)
+    // sample points to rest on the floor with
+    function gibSamples(geo, n) {
+      const P = geo.attributes.position, out = [], step = Math.max(1, Math.floor(P.count / n));
+      for (let i = 0; i < P.count; i += step) out.push(new THREE.Vector3().fromBufferAttribute(P, i));
+      return out;
+    }
+    const gibLumpPts = gibLumpGeos.map((g) => gibSamples(g, 20));
+    const gibSlicePts = gibSamples(gibSliceGeo, 24);
+
+    // ---------- breaking the body into chunks: its own triangles, posed as they are, split into pieces ----------
+    const _gbV = new THREE.Vector3(), _gbA = new THREE.Vector3(), _gbB = new THREE.Vector3(), _gbC = new THREE.Vector3();
+    function gibBake(mesh, plane, K) {
+      const geo = mesh && mesh.geometry; if (!geo || !geo.attributes.position || !geo.index) return [];
+      const P = geo.attributes.position, UV = geo.attributes.uv, I = geo.index.array, n = P.count;
+      mesh.updateMatrixWorld(true);
+      if (mesh.skeleton) for (const b of mesh.skeleton.bones) if (!b.matrixAutoUpdate) b.updateMatrixWorld(false);
+      const W = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { mesh.getVertexPosition(i, _gbV); _gbV.applyMatrix4(mesh.matrixWorld); W[i * 3] = _gbV.x; W[i * 3 + 1] = _gbV.y; W[i * 3 + 2] = _gbV.z; }
+      // the triangles still there (a torn-off part is shrunk to nothing; a half keeps its side of the cut)
+      const tris = [], cen = [];
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+        _gbA.set(W[b] - W[a], W[b + 1] - W[a + 1], W[b + 2] - W[a + 2]); _gbB.set(W[c] - W[a], W[c + 1] - W[a + 1], W[c + 2] - W[a + 2]);
+        if (_gbC.crossVectors(_gbA, _gbB).lengthSq() < 1e-14) continue;
+        const cx = (W[a] + W[b] + W[c]) / 3, cy = (W[a + 1] + W[b + 1] + W[c + 1]) / 3, cz = (W[a + 2] + W[b + 2] + W[c + 2]) / 3;
+        if (!Number.isFinite(cx + cy + cz)) continue;
+        if (plane && plane.distanceToPoint(_gbV.set(cx, cy, cz)) < 0) continue;
+        tris.push(t); cen.push(cx, cy, cz);
+      }
+      const T = tris.length; if (T < 40) return [];
+      // K seeds spread over the body (farthest-point sampling over a few hundred of the triangles)
+      const cand = []; for (let k = 0; k < 500; k++) cand.push(((Math.random() * T) | 0) * 3);
+      const seeds = [cand[0]];
+      const best = cand.map((ci) => Math.hypot(cen[ci] - cen[seeds[0]], cen[ci + 1] - cen[seeds[0] + 1], cen[ci + 2] - cen[seeds[0] + 2]));
+      while (seeds.length < K) {
+        let bi = 0; for (let k = 1; k < cand.length; k++) if (best[k] > best[bi]) bi = k;
+        const s = cand[bi]; seeds.push(s);
+        for (let k = 0; k < cand.length; k++) { const ci = cand[k], d = Math.hypot(cen[ci] - cen[s], cen[ci + 1] - cen[s + 1], cen[ci + 2] - cen[s + 2]); if (d < best[k]) best[k] = d; }
+      }
+      // (a little noise on the borders: torn, not sliced)
+      const buckets = seeds.map(() => []);
+      for (let k = 0; k < T; k++) {
+        const ci = k * 3; let bs = 0, bd = 1e9;
+        for (let s = 0; s < seeds.length; s++) { const si = seeds[s], d = (cen[ci] - cen[si]) ** 2 + (cen[ci + 1] - cen[si + 1]) ** 2 + (cen[ci + 2] - cen[si + 2]) ** 2; const dn = d * (0.85 + 0.3 * Math.random()); if (dn < bd) { bd = dn; bs = s; } }
+        buckets[bs].push(tris[k]);
+      }
+      const out = [];
+      for (const list of buckets) {
+        if (list.length < 8) continue;
+        const remap = new Map(), pos = [], uv = [], index = [];
+        const c = new THREE.Vector3();
+        for (const t of list) for (let j = 0; j < 3; j++) {
+          const v = I[t + j]; let k = remap.get(v);
+          if (k === undefined) { k = remap.size; remap.set(v, k); pos.push(W[v * 3], W[v * 3 + 1], W[v * 3 + 2]); c.x += W[v * 3]; c.y += W[v * 3 + 1]; c.z += W[v * 3 + 2]; if (UV) uv.push(UV.getX(v), UV.getY(v)); }
+          index.push(k);
+        }
+        c.multiplyScalar(1 / remap.size);
+        for (let i = 0; i < pos.length; i += 3) { pos[i] -= c.x; pos[i + 1] -= c.y; pos[i + 2] -= c.z; }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        if (UV) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setIndex(index); g.computeVertexNormals(); g.computeBoundingSphere();
+        out.push({ geo: g, c });
+      }
+      return out;
+    }
+    // ---------- one piece in the world ----------
+    function gibAdd(o, pts, v, w, opts) {
+      while (GIB.list.length >= GIB.max) gibRemove(GIB.list[0]);
+      o.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.userData.kcSkip = true; m.raycast = () => { }; } });
+      scene.add(o);
+      const G = { o, pts, v, w, rest: false, restT: 0, t: 0, map: currentMap, bleed: opts.bleed || 0, mat: opts.mat || null, own: !!opts.own, splat: opts.splat || 0.05, hitT: 0 };
+      if (G.mat) { const k = GIB.mats.get(G.mat) || 0; GIB.mats.set(G.mat, k + 1); }
+      GIB.list.push(G);
+      return G;
+    }
+    function gibRemove(G) {
+      const i = GIB.list.indexOf(G); if (i >= 0) GIB.list.splice(i, 1);
+      if (G.o.parent) G.o.parent.remove(G.o);
+      if (G.own) G.o.traverse((m) => { if (m.isMesh && m.geometry) m.geometry.dispose(); });
+      if (G.mat) { const k = (GIB.mats.get(G.mat) || 1) - 1; if (k <= 0) { GIB.mats.delete(G.mat); try { G.mat.dispose(); } catch (e) { } } else GIB.mats.set(G.mat, k); }
+    }
+    function gibClearAll() { for (const G of [...GIB.list]) gibRemove(G); }
+    const _gbOut = new THREE.Vector3();
+    function gibVel(from, centre, power, out) {
+      out.subVectors(from, centre); out.y = Math.max(0, out.y) * 0.5;
+      if (out.lengthSq() < 1e-6) out.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+      out.normalize().multiplyScalar((1.2 + Math.random() * 2.2) * power);
+      out.y += (1.4 + Math.random() * 2.4) * power;
+      return out;
+    }
+    // ---------- the burst ----------
+    // sources: [{ mesh, plane }] (the body, or each half); centre: the middle of the body; dir: which way the blow went
+    function gibBurst(sources, centre, dir, power) {
+      power = power || 1;
+      let any = false;
+      for (const src of sources) {
+        let chunks = [];
+        try { chunks = gibBake(src.mesh, src.plane || null, src.plane ? 10 : 20); } catch (e) { console.warn('[Gib] bake', e); }
+        if (!chunks.length) continue;
+        any = true;
+        const mat = meatInsideMaterial(src.mesh.material, []);
+        for (const ch of chunks) {
+          const m = new THREE.Mesh(ch.geo, mat);
+          m.position.copy(ch.c);
+          const v = gibVel(ch.c, centre, power, new THREE.Vector3());
+          if (dir) v.addScaledVector(dir, 1.2 * power);
+          const w = new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+          gibAdd(m, gibSamples(ch.geo, 24), v, w, { bleed: 2.5 + Math.random() * 3, mat, own: true, splat: 0.12 });
+        }
+      }
+      // meat lumps, fat, slices and bone thrown out of the middle
+      const sc = 1;
+      for (let k = 0; k < 16; k++) {
+        const gi = (Math.random() * gibLumpGeos.length) | 0, fat = k < 3;
+        const m = new THREE.Mesh(gibLumpGeos[gi], fat ? gibFatMat : gibLumpMat);
+        const s = (fat ? 0.008 + Math.random() * 0.01 : 0.012 + Math.random() * 0.024) * sc;
+        m.scale.setScalar(s); m.position.copy(centre).add(_gbA.set((Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.15));
+        m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        const v = gibVel(m.position, centre, power * 1.1, new THREE.Vector3()); if (dir) v.addScaledVector(dir, power);
+        gibAdd(m, gibLumpPts[gi].map((p) => p.clone().multiplyScalar(s)), v, new THREE.Vector3((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20), { bleed: fat ? 0 : 1.5, splat: 0.05 });
+      }
+      for (let k = 0; k < 9; k++) {
+        const m = new THREE.Mesh(gibSliceGeo, gibSliceMats);
+        const r = (0.016 + Math.random() * 0.016) * sc;
+        m.scale.set(r, r, r); m.position.copy(centre).add(_gbA.set((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.12));
+        m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        const v = gibVel(m.position, centre, power, new THREE.Vector3()); if (dir) v.addScaledVector(dir, power);
+        gibAdd(m, gibSlicePts.map((p) => p.clone().multiplyScalar(r)), v, new THREE.Vector3((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16), { bleed: 1, splat: 0.06 });
+      }
+      for (let k = 0; k < 5; k++) {
+        const L = (0.045 + Math.random() * 0.06) * sc, R = 0.05 * sc;
+        const g = new THREE.Group();
+        const shaft = new THREE.Mesh(gibBoneShaft, st2BoneMat); shaft.scale.set(R, L, R); g.add(shaft);
+        for (const e of [-1, 1]) { const kn = new THREE.Mesh(gibBoneKnob, st2BoneMat); kn.scale.setScalar(R * (0.8 + Math.random() * 0.4)); kn.position.y = e * L * 0.5; g.add(kn); }
+        if (Math.random() < 0.5) { const meat = new THREE.Mesh(gibLumpGeos[k % 4], gibLumpMat); meat.scale.setScalar(R * 0.35); meat.position.y = (Math.random() - 0.5) * L * 0.6; g.add(meat); }   // (meat still stuck to it)
+        g.position.copy(centre); g.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        const v = gibVel(_gbB.copy(centre).add(_gbA.set(Math.random() - 0.5, 0.1, Math.random() - 0.5)), centre, power, new THREE.Vector3()); if (dir) v.addScaledVector(dir, power);
+        const pts = [new THREE.Vector3(0, L * 0.5 + R * 0.28, 0), new THREE.Vector3(0, -L * 0.5 - R * 0.28, 0), new THREE.Vector3(R * 0.2, 0, 0), new THREE.Vector3(-R * 0.2, 0, 0), new THREE.Vector3(0, 0, R * 0.2), new THREE.Vector3(0, 0, -R * 0.2)];
+        gibAdd(g, pts, v, new THREE.Vector3((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18), { splat: 0.03 });
+      }
+      // the blood: a fountain, a burst of spray, a lake of it
+      try {
+        gvSpray(centre, dir, 260, 1.4 * power);
+        bloodBurst(centre, 90, 1.4 * power);
+        gvFloorHit(centre, dir, 2.4);
+        gvFloorHit(_gbB.copy(centre).add(_gbA.set((Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6)), dir, 1.6);
+        kcBloodBurst(centre, dir || _gbA.set(0, 0, 0), 60, 'gib');
+        camera.getWorldPosition(_gbC); kcAudio.crunch(_gbC.distanceTo(centre), 1.3);
+        gameAudio.squelch(0, 1.8); gameAudio.smash(1.3);
+      } catch (e) { }
+      return any;
+    }
+    // ---------- the pieces: tumbling, bouncing, coming to rest, then still ----------
+    const _gbQ = new THREE.Quaternion(), _gbW = new THREE.Vector3(), _gbLow = new THREE.Vector3();
+    function updateGibs(dt) {
+      if (!GIB.list.length) return;
+      const h = Math.min(dt, 1 / 30);
+      for (const G of [...GIB.list]) {
+        if (G.map !== currentMap) { gibRemove(G); continue; }
+        G.t += h;
+        if (G.rest) continue;
+        const o = G.o;
+        G.v.y -= 9.8 * h; G.v.multiplyScalar(Math.exp(-0.15 * h));
+        o.position.addScaledVector(G.v, h);
+        const wl = G.w.length();
+        if (wl > 1e-4) { _gbQ.setFromAxisAngle(_gbW.copy(G.w).multiplyScalar(1 / wl), wl * h); o.quaternion.premultiply(_gbQ); }
+        o.updateMatrixWorld(true);
+        // its lowest point against the floor under it
+        let low = Infinity;
+        for (const p of G.pts) { _gbV.copy(p).applyMatrix4(o.matrixWorld); if (_gbV.y < low) { low = _gbV.y; _gbLow.copy(_gbV); } }
+        const fl = goreFloor(_gbLow.x, _gbLow.z);
+        if (Number.isFinite(low) && low < fl) {
+          o.position.y += fl - low;
+          if (G.v.y < -1.2 && G.hitT <= 0) {                               // the splat of it landing
+            G.hitT = 0.3;
+            try { gvFloorDecal(_gbLow.x, _gbLow.z, G.splat * (1 + Math.random()), Math.random() < 0.5 ? 1 : 0); } catch (e) { }
+            if (Math.random() < 0.3) try { camera.getWorldPosition(_gbW); gameAudio.squelch(Math.max(0, _gbW.distanceTo(_gbLow) - 1), 0.5); } catch (e) { }
+          }
+          if (G.v.y < 0) G.v.y = -G.v.y * 0.22;
+          G.v.x *= Math.exp(-6 * h); G.v.z *= Math.exp(-6 * h); G.w.multiplyScalar(Math.exp(-5 * h));
+          if (G.v.lengthSq() < 0.02 && G.w.lengthSq() < 0.6) G.restT += h; else G.restT = 0;
+          if (G.restT > 0.35 || G.t > 10) { G.rest = true; try { gvFloorDecal(o.position.x, o.position.z, G.splat * 1.6, 1); } catch (e) { } }
+        }
+        if (G.hitT > 0) G.hitT -= h;
+        // fresh pieces bleed as they fly
+        if (G.bleed > 0 && G.t < G.bleed && Math.random() < h * 8) bloodDrop(o.position.x, o.position.y, o.position.z, (Math.random() - 0.5) * 0.3, -0.1, (Math.random() - 0.5) * 0.3, 0.005 + Math.random() * 0.006);
+        if (o.position.y < fl - 2) { o.position.y = fl + 0.05; G.v.set(0, 0, 0); }
+      }
+    }
+
+    // ---------- whose body bursts ----------
+    const _gbCen = new THREE.Vector3(), _gbDir = new THREE.Vector3();
+    function gibCentreOf(mesh, out, fallback) {
+      try {
+        const B = mesh && mesh.skeleton && mesh.skeleton.bones;
+        if (B && B.length) { B[0].getWorldPosition(out); if (Number.isFinite(out.x)) return out; }
+      } catch (e) { }
+      return out.copy(fallback);
+    }
+    // a remote survivor: their live body now (if they're still standing on this screen), or their body on the floor
+    function gibBurstPeer(id, dirX, dirZ) {
+      const r = netPeers().get(id); if (!r) return false;
+      const rd = ragdolls.get(id);
+      const dir = _gbDir.set(dirX || 0, 0, dirZ || 0); if (dir.lengthSq() > 1e-6) dir.normalize();
+      let done = false;
+      if (rd && !rd.gibbed) {
+        const sources = [];
+        if (rd.halves && rd.halves.length) for (const h of rd.halves) sources.push({ mesh: h.inst.mesh, plane: h.plane });
+        else if (rd.inst && rd.inst.mesh && rd.inst.mesh.visible) sources.push({ mesh: rd.inst.mesh });
+        if (sources.length) {
+          gibCentreOf(sources[0].mesh, _gbCen, rd.pivot.position);
+          if (rd.halves && rd.halves.length) { _gbCen.set(0, 0, 0); for (const h of rd.halves) { h.holder.getWorldPosition(_gbV); _gbCen.add(_gbV); } _gbCen.multiplyScalar(1 / rd.halves.length); _gbCen.y += 0.05; }
+          done = gibBurst(sources, _gbCen, dir, 0.8);
+        }
+        gibHideRagdoll(rd);
+      } else if (!rd && r.rig && r.rig.mesh && r.root && r.root.visible !== false) {
+        gibCentreOf(r.rig.mesh, _gbCen, _gbV.set(r.pos.x, r.pos.y - 0.3, r.pos.z));
+        done = gibBurst([{ mesh: r.rig.mesh }], _gbCen, dir, 1);
+        GIB.pending.set(id, { t: performance.now(), done: true });          // (their ragdoll, when it comes, stays hidden)
+        GIB.hide.set(id, performance.now() + 4000);
+      } else if (!rd) GIB.pending.set(id, { t: performance.now(), done: false, dx: dirX, dz: dirZ });
+      return done;
+    }
+    function gibHideRagdoll(rd) {
+      rd.gibbed = true;
+      try { rd.inst.mesh.visible = false; } catch (e) { }
+      try { for (const w of Object.values(rd.wounds || {})) disposeWound(w); rd.wounds = {}; } catch (e) { }
+      if (rd.halves) { for (const h of rd.halves) { try { removeHalf(h); } catch (e) { } } rd.halves = []; }
+    }
+    {
+      const baseSRg = spawnRagdoll;
+      spawnRagdoll = function (r) {
+        const P = GIB.pending.get(r.id);
+        // not burst yet on this screen: burst the body as it falls (from the live body, still in its pose)
+        if (P && !P.done && performance.now() - P.t < 6000 && r.rig && r.rig.mesh) {
+          try { gibCentreOf(r.rig.mesh, _gbCen, _gbV.set(r.pos.x, r.pos.y - 0.3, r.pos.z)); _gbDir.set(P.dx || 0, 0, P.dz || 0); if (_gbDir.lengthSq() > 1e-6) _gbDir.normalize(); gibBurst([{ mesh: r.rig.mesh }], _gbCen, _gbDir, 1); } catch (e) { console.warn('[Gib] fall', e); }
+          P.done = true;
+        }
+        const rd = baseSRg(r);
+        if (rd && P && performance.now() - P.t < 6000) { GIB.pending.delete(r.id); gibHideRagdoll(rd); }
+        return rd;
+      };
+    }
+    // the event: { t: 'gib', v: victim, d: [dx, dz], m }
+    function netOnGib(id, d) {
+      if (!d || d.m !== currentMap) return;
+      if (d.v === netSelfId()) {                                             // you
+        try { const sub = caughtEl.querySelector('.c-sub'); if (sub) sub.textContent = 'BLOWN APART'; } catch (e) { }
+        try { goreBloodOnScreen(1); } catch (e) { }
+        try {
+          const inst = survivorRig && survivorRig.local;
+          if (inst && inst.mesh && playerRole === 'survivor') { gibCentreOf(inst.mesh, _gbCen, camera.getWorldPosition(_gbV)); _gbDir.set(+(d.d && d.d[0]) || 0, 0, +(d.d && d.d[1]) || 0); gibBurst([{ mesh: inst.mesh }], _gbCen, _gbDir, 1); GIB.selfGone = performance.now() + 4000; }
+        } catch (e) { console.warn('[Gib] self', e); }
+        return;
+      }
+      gibBurstPeer(d.v, +(d.d && d.d[0]) || 0, +(d.d && d.d[1]) || 0);
+    }
+    {
+      const baseEvtG = netOnEvent;
+      netOnEvent = function (id, d) {
+        if (d && typeof d === 'object' && d.t === 'gib') { try { netOnGib(id, d); } catch (e) { console.warn('[Gib] event', e); } return; }
+        return baseEvtG(id, d);
+      };
+    }
+    function gibSend(v, dx, dz) { const ev = { t: 'gib', v, d: [r3(dx || 0), r3(dz || 0)], m: currentMap }; try { r67Send(ev); } catch (e) { } return ev; }
+    // ---------- the finisher: a killing blow brought down hard bursts them (instead of the sideways cut in two) ----------
+    {
+      const baseDDg = dealDamage;
+      dealDamage = function (peerId, dmg, dirX, dirZ) {
+        const r = netPeers().get(peerId);
+        const fatal = playerRole === 'monster' && r && r.st && r.st.r === 's' && (+r.st.hp || 0) - dmg <= 0;
+        const sl = _slV.length();
+        const smash = fatal && sl > 1e-4 && _slV.y < -0.55 * sl;
+        if (!smash) return baseDDg(peerId, dmg, dirX, dirZ);
+        // (the cut and the kill-cam see a blow that isn't fatal: this burst replaces the cut)
+        const hp0 = r.st.hp; r.st.hp = 1e6;
+        let out;
+        try { out = baseDDg(peerId, dmg, dirX, dirZ); } finally { r.st.hp = hp0; }
+        try {
+          gibSend(peerId, dirX, dirZ);
+          gibBurstPeer(peerId, dirX, dirZ);
+          killCam(r, null); sv3HitStop(80);
+          controllers.forEach((c) => pulse(c, 1, 220));
+          showToast(`${String(r.st.n || 'THEM').slice(0, 12).toUpperCase()} BLOWN APART`, '');
+        } catch (e) { console.warn('[Gib] finisher', e); }
+        return out;
+      };
+    }
+    // ---------- hitting a body that's already down: the blade, or a hard punch ----------
+    const _gbT = new THREE.Vector3(), _gbH = new THREE.Vector3();
+    function gibBodyNear(p, reach) {
+      for (const [id, rd] of ragdolls) {
+        if (rd.gibbed || !rd.pivot.visible) continue;
+        const meshes = rd.halves && rd.halves.length ? rd.halves.map((h) => h.inst.mesh) : [rd.inst.mesh];
+        for (const m of meshes) {
+          const bones = m.skeleton ? m.skeleton.bones : [];
+          for (let k = 0; k < bones.length; k += 1) { bones[k].getWorldPosition(_gbV); if (_gbV.distanceTo(p) < reach) return id; }
+        }
+      }
+      return null;
+    }
+    function updateGibHits(dt) {
+      GIB.cool = Math.max(0, GIB.cool - dt);
+      const N = netState();
+      const able = playerRole === 'monster' && renderer.xr.isPresenting && !titleActive && dt > 0 && !(N.stunT > 0) && ragdolls.size > 0;
+      if (!able) { GIB.tipOk = false; GIB.handOk[0] = GIB.handOk[1] = false; return; }
+      // the blade
+      if (mMachete && !monUnarmed) {
+        mMachete.updateWorldMatrix(true, false);
+        mMachete.localToWorld(_gbT.set(0, 0, MACHETE_BLADE.z1));
+        const sp = GIB.tipOk ? _gbT.distanceTo(GIB.prevTip) / dt : 0;
+        GIB.prevTip.copy(_gbT); GIB.tipOk = true;
+        if (sp > 2.2 && GIB.cool <= 0) {
+          mMachete.localToWorld(_gbH.set(0, 0, (MACHETE_BLADE.z0 + MACHETE_BLADE.z1) / 2));
+          const id = gibBodyNear(_gbT, 0.16) || gibBodyNear(_gbH, 0.16);
+          if (id) gibFinish(id, _gbT.x - GIB.prevTip.x, _gbT.z - GIB.prevTip.z, 1);
+        }
+      } else GIB.tipOk = false;
+      // a hard punch
+      for (let i = 0; i < hands.length; i++) {
+        const h = hands[i]; if (!h || !h.tracked) { GIB.handOk[i] = false; continue; }
+        const sp = GIB.handOk[i] ? h.last.distanceTo(GIB.prevHand[i]) / dt : 0;
+        const dx = h.last.x - GIB.prevHand[i].x, dz = h.last.z - GIB.prevHand[i].z;
+        GIB.prevHand[i].copy(h.last); GIB.handOk[i] = true;
+        const left = controllers[i] && controllers[i].userData.inputSource?.handedness === 'left';
+        if (sp > 3.2 && GIB.cool <= 0 && (monUnarmed || left)) {   // (the machete hand swings the blade, not a fist)
+          const id = gibBodyNear(h.last, 0.12); if (id) gibFinish(id, dx, dz, 1, i); }
+      }
+    }
+    function gibFinish(id, dx, dz, k, hand) {
+      GIB.cool = 0.6;
+      const l = Math.hypot(dx, dz) || 1;
+      gibSend(id, dx / l, dz / l);
+      gibBurstPeer(id, dx / l, dz / l);
+      try { sv3HitStop(70); } catch (e) { }
+      if (hand !== undefined && controllers[hand]) pulse(controllers[hand], 1, 200); else controllers.forEach((c) => pulse(c, 1, 160));
+    }
+    // ---------- every frame ----------
+    {
+      const baseNetG = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetG(dt);
+        try {
+          updateGibHits(dt); updateGibs(dt);
+          const now = performance.now();
+          // a body that burst on this screen before their death arrived: keep the live one hidden
+          for (const [id, until] of GIB.hide) {
+            if (now > until) { GIB.hide.delete(id); continue; }
+            const p = netPeers().get(id);
+            if (p) { if (p.root) p.root.visible = false; for (const q of p.paws || []) q.root.visible = false; if (p.cuffs) for (const c of p.cuffs) c.visible = false; if (p.arms) p.arms.g.visible = false; if (p.joints) p.joints.g.visible = false; }
+          }
+          for (const [id, P] of GIB.pending) if (now - P.t > 6000) GIB.pending.delete(id);
+          // your own body, burst
+          if (GIB.selfGone && survivorRig && survivorRig.local && survivorRig.local.mesh) {
+            if (caught && now < GIB.selfGone + 60000) survivorRig.local.mesh.visible = false;
+            else if (!caught) { GIB.selfGone = 0; if (playerRole === 'survivor') survivorRig.local.mesh.visible = true; }
+          }
+        } catch (e) { if (!GIB.warned) { GIB.warned = true; console.warn('[Gib]', e); } }
+        return r;
+      };
+      const baseArrG = arrive;
+      arrive = function (id) { try { gibClearAll(); GIB.pending.clear(); GIB.hide.clear(); } catch (e) { } return baseArrG(id); };
+    }
+    window.__gib = { GIB, burst: (src, c, d, p) => gibBurst(src, c, d, p), onGib: netOnGib, clear: gibClearAll };
+
+    // =====================================================================
+    //  FACETED SURVIVOR HANDS (r108): the survivor's hands, rebuilt as the faceted low-poly 3-fingered hands of the
+    //  reference picture, for your own body and every other player's (and every copy of a survivor: ragdolls, halves,
+    //  torn-off arms, the officers)
+    //  - one flat-shaded skinned mesh per hand: a compact angular palm tapering into the wrist, two long, straight,
+    //    slightly separated fingers with flat-topped tips (each bending at its knuckle and at its middle joint), and a
+    //    shorter tapered thumb branching out from the lower side of the palm at about 40 degrees, its tip curving in
+    //  - the dark charcoal-brown skin cut from survivor.glb's own texture (roughness 0.85, metalness 0, flat shading)
+    //  - Trigger curls only the inner (index / middle) finger into the palm, Grip only the outer (pinky) finger, and X
+    //    (left) / A (right) only that hand's thumb across the palm; other players' fingers follow their buttons too
+    //  - it sits on the model's hand bone at your controller's wrist, right in front of the wrist chain / charm cuff
+    //  (the model's own hands are left out of its mesh; see survivorRigFrom)
+    // =====================================================================
+    const FH = { mat: null, geo: { L: null, R: null } };
+    function fhMaterial() {
+      if (!FH.mat) FH.mat = new THREE.MeshStandardMaterial({ color: 0xc8a898, map: survivorSkinTexture(), roughness: 0.85, metalness: 0.0, flatShading: true });
+      return FH.mat;
+    }
+    // the shape, in the controller's grip frame (fingers -Y, wrist +Y, thumb -Z, back of the hand +X for the right hand;
+    // the left hand is its mirror image), in units of the model's forearm radius at the wrist (u = 1)
+    // bones: 0 palm, 1-2 inner finger (knuckle, middle joint), 3-4 outer finger, 5-6 thumb (base, middle joint)
+    const FH_INNER_Z = -0.56, FH_OUTER_Z = 0.56, FH_KNUCKLE_Y = -2.15, FH_MID_Y = -3.55;
+    const FH_THUMB_BASE = new THREE.Vector3(-0.08, -0.62, -0.78), FH_THUMB_DIR = new THREE.Vector3(0, -Math.cos(0.7), -Math.sin(0.7));   // (40 degrees out)
+    const FH_THUMB_TIP_DIR = new THREE.Vector3(0, -0.94, -0.34).normalize();                               // (the tip curving in)
+    function fhBuildGeo(mirror) {
+      const pos = [], si = [], sw = [], uv = [], idx = [];
+      const vert = (p, bones) => {
+        const x = mirror ? -p.x : p.x;
+        pos.push(x, p.y, p.z); uv.push(p.z * 0.22 + 0.5, p.y * 0.22 + 0.5);
+        const b = bones.slice(0, 4); while (b.length < 4) b.push([0, 0]);
+        let tot = 0; for (const [, w] of b) tot += w;
+        for (const [j, w] of b) { si.push(j); sw.push(tot > 0 ? w / tot : 0); }
+        return pos.length / 3 - 1;
+      };
+      // a ring of n corners round centre c, square to direction d (x: the palm's thickness, z: across the hand)
+      const _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _p = new THREE.Vector3();
+      const ring = (c, d, rx, rz, n, bones, twist = 0) => {
+        _d.copy(d).normalize();
+        _a.set(1, 0, 0).addScaledVector(_d, -_d.x).normalize();               // (towards the back of the hand)
+        _b.crossVectors(_d, _a).normalize();
+        const out = [];
+        for (let k = 0; k < n; k++) {
+          const t = (k / n) * Math.PI * 2 + twist;
+          _p.copy(c).addScaledVector(_a, Math.cos(t) * rx).addScaledVector(_b, Math.sin(t) * rz);
+          out.push(vert(_p, bones));
+        }
+        return out;
+      };
+      const tube = (rings) => { for (let r = 0; r + 1 < rings.length; r++) { const A = rings[r], B = rings[r + 1], n = A.length; for (let k = 0; k < n; k++) { const k2 = (k + 1) % n; idx.push(A[k], B[k], B[k2], A[k], B[k2], A[k2]); } } };
+      const cap = (R, c, bones, flip) => { const m = vert(c, bones), n = R.length; for (let k = 0; k < n; k++) { const k2 = (k + 1) % n; if (flip) idx.push(m, R[k2], R[k]); else idx.push(m, R[k], R[k2]); } };
+      const V = (x, y, z) => new THREE.Vector3(x, y, z), DOWN = V(0, -1, 0);
+      // the palm: an angular block tapering into the wrist (8 corners round), flat across its top
+      const palm = [
+        ring(V(0.02, 0.3, 0.0), DOWN, 0.5, 0.74, 8, [[0, 1]], Math.PI / 8),
+        ring(V(0.0, -0.3, -0.02), DOWN, 0.62, 1.04, 8, [[0, 1]], Math.PI / 8),
+        ring(V(-0.02, -1.2, 0.0), DOWN, 0.63, 1.3, 8, [[0, 1]], Math.PI / 8),
+        ring(V(-0.03, -1.95, 0.02), DOWN, 0.55, 1.27, 8, [[0, 1]], Math.PI / 8),
+      ];
+      tube(palm);
+      cap(palm[0], V(0.02, 0.42, 0), [[0, 1]], true);
+      cap(palm[3], V(-0.03, -2.2, 0.02), [[0, 1]], false);
+      // the two fingers: long, straight, tapered, a little apart, flat tops; knuckle and middle joint
+      for (const [z, b0, b1] of [[FH_INNER_Z, 1, 2], [FH_OUTER_Z, 3, 4]]) {
+        const zt = z * 1.06;                                                   // (they part very slightly towards the tips)
+        const Z = (y) => z + (zt - z) * Math.min(1, Math.max(0, (FH_KNUCKLE_Y - y) / 3));
+        const f = [
+          ring(V(-0.04, -1.6, Z(-1.6)), DOWN, 0.47, 0.57, 6, [[0, 1]]),           // (flaring into the palm)
+          ring(V(-0.05, FH_KNUCKLE_Y, Z(FH_KNUCKLE_Y)), DOWN, 0.4, 0.44, 6, [[0, 0.5], [b0, 0.5]]),
+          ring(V(-0.06, -2.9, Z(-2.9)), DOWN, 0.37, 0.41, 6, [[b0, 1]]),
+          ring(V(-0.06, FH_MID_Y, Z(FH_MID_Y)), DOWN, 0.34, 0.38, 6, [[b0, 0.5], [b1, 0.5]]),
+          ring(V(-0.06, -4.55, Z(-4.55)), DOWN, 0.31, 0.34, 6, [[b1, 1]]),
+          ring(V(-0.06, -5.05, Z(-5.05)), DOWN, 0.27, 0.3, 6, [[b1, 1]]),
+          ring(V(-0.06, -5.22, Z(-5.22)), DOWN, 0.17, 0.19, 6, [[b1, 1]]),
+        ];
+        tube(f);
+        cap(f[f.length - 1], V(-0.06, -5.26, Z(-5.26)), [[b1, 1]], false);    // (a flat-topped tip)
+      }
+      // the thumb: from the lower side of the palm, out at about 40 degrees, shorter and tapered, its tip curving in
+      {
+        const P0 = FH_THUMB_BASE.clone(), d = FH_THUMB_DIR, d2 = FH_THUMB_TIP_DIR;
+        const at = (t) => (t <= 1.15 ? P0.clone().addScaledVector(d, t) : P0.clone().addScaledVector(d, 1.15).addScaledVector(d2, t - 1.15));
+        const dir = (t) => (t <= 1.15 ? d : d2);
+        const th = [
+          ring(at(-0.35), dir(0), 0.42, 0.48, 6, [[0, 1]]),
+          ring(at(0.45), dir(0), 0.4, 0.44, 6, [[0, 0.5], [5, 0.5]]),
+          ring(at(1.15), d.clone().add(d2), 0.35, 0.38, 6, [[5, 0.5], [6, 0.5]]),
+          ring(at(1.75), dir(1.75), 0.3, 0.32, 6, [[6, 1]]),
+          ring(at(2.15), dir(2.15), 0.22, 0.24, 6, [[6, 1]]),
+          ring(at(2.3), dir(2.3), 0.13, 0.14, 6, [[6, 1]]),
+        ];
+        tube(th);
+        cap(th[th.length - 1], at(2.36), [[6, 1]], false);
+        cap(th[0], at(-0.45), [[0, 1]], true);
+      }
+      if (mirror) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }   // (mirrored: keep the faces outward)
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+      return g;
+    }
+    // one hand: its skinned mesh and bones (mirror: the left hand)
+    function fhMakeHand(mirror, mat) {
+      const side = mirror ? -1 : 1;
+      if (!FH.geo[mirror ? 'L' : 'R']) FH.geo[mirror ? 'L' : 'R'] = fhBuildGeo(mirror);
+      const root = new THREE.Bone(); root.name = 'fhPalm';
+      const mk = (parent, x, y, z) => { const b = new THREE.Bone(); b.position.set(x * side, y, z); parent.add(b); return b; };
+      const i0 = mk(root, -0.05, FH_KNUCKLE_Y, FH_INNER_Z), i1 = mk(i0, 0, FH_MID_Y - FH_KNUCKLE_Y, 0);
+      const o0 = mk(root, -0.05, FH_KNUCKLE_Y, FH_OUTER_Z), o1 = mk(o0, 0, FH_MID_Y - FH_KNUCKLE_Y, 0);
+      const tb = FH_THUMB_BASE.clone().addScaledVector(FH_THUMB_DIR, 0.45), tm = FH_THUMB_BASE.clone().addScaledVector(FH_THUMB_DIR, 1.15);
+      const t0 = mk(root, tb.x, tb.y, tb.z), t1 = mk(t0, (tm.x - tb.x), tm.y - tb.y, tm.z - tb.z);
+      const mesh = new THREE.SkinnedMesh(FH.geo[mirror ? 'L' : 'R'], mat);
+      mesh.add(root); mesh.frustumCulled = false; mesh.castShadow = false; mesh.userData.fhHand = true; mesh.userData.kcSkip = true; mesh.raycast = () => { };
+      return { mesh, bones: [root, i0, i1, o0, o1, t0, t1], side, inner: [i0, i1], outer: [o0, o1], thumb: [t0, t1], c: [0, 0, 0] };
+    }
+    // the turn from the hand bone's own frame into the controller's grip frame (see solveRigArm: it is constant)
+    function fhBoneToGrip(side) {
+      const HF = rigHandFrame(side), s = side === 'L' ? -1 : 1;
+      const X = new THREE.Vector3().crossVectors(HF.f, HF.back);
+      const Bm = new THREE.Matrix4().makeBasis(HF.f, HF.back, X);
+      const C = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(s, 0, 0), new THREE.Vector3(0, 0, s));
+      return new THREE.Quaternion().setFromRotationMatrix(Bm.multiply(C.transpose()));
+    }
+    // on a rig instance: a hand on each of its hand bones
+    function fhAttach(inst, material) {
+      if (!inst || !inst.bones || inst.fh || !survivorRig) return;
+      const u = Math.max(0.02, survivorRig.foreR || 0.06);
+      let mat = fhMaterial();
+      const src = Array.isArray(material) ? material[0] : material;
+      if (src && src.clippingPlanes && src.clippingPlanes.length) { mat = mat.clone(); mat.clippingPlanes = src.clippingPlanes; mat.clipShadows = false; }   // (a cut half: the hands are cut with it)
+      inst.fh = {};
+      for (const side of ['L', 'R']) {
+        const A = inst.bones[side]; if (!A || !A.h) continue;
+        const H = fhMakeHand(side === 'L', mat);
+        const holder = new THREE.Group(); holder.name = 'fhHolder' + side;
+        holder.quaternion.copy(fhBoneToGrip(side));
+        holder.scale.setScalar(u);
+        holder.add(H.mesh); A.h.add(holder);
+        A.h.updateMatrixWorld(true);
+        H.mesh.bind(new THREE.Skeleton(H.bones));                              // (bound where it sits, as the old hands were)
+        H.holder = holder;
+        inst.fh[side] = H;
+      }
+    }
+    // the fingers: Trigger the inner finger, Grip the outer one, X / A the thumb (curl: [trigger, grip, thumb])
+    function fhPose(H, curl) {
+      const c = curl || [0, 0, 0], s = H.side;
+      const ti = Math.min(1, Math.max(0, +c[0] || 0)), tg = Math.min(1, Math.max(0, +c[1] || 0)), tt = Math.min(1, Math.max(0, +c[2] || 0));
+      // (into the palm: the palm faces -X on the right hand, +X on the left)
+      H.inner[0].rotation.set(0, 0, -s * ti * 1.45); H.inner[1].rotation.set(0, 0, -s * ti * 1.6);
+      H.outer[0].rotation.set(0, 0, -s * tg * 1.45); H.outer[1].rotation.set(0, 0, -s * tg * 1.6);
+      // the thumb folds down and in across the palm
+      H.thumb[0].rotation.set(-tt * 0.95, s * tt * 0.45, 0, 'XYZ'); H.thumb[1].rotation.set(-tt * 0.6, s * tt * 0.25, 0, 'XYZ');
+    }
+    {
+      const baseMRIfh = makeRigInstance;
+      makeRigInstance = function (material, withEyesCopy) {
+        const inst = baseMRIfh(material, withEyesCopy);
+        try { if (survivorRig && survivorRig.handsDropped) fhAttach(inst, material); } catch (e) { console.warn('[Hands] attach', e); }
+        return inst;
+      };
+      const baseSRAfh = solveRigArm;
+      solveRigArm = function (inst, side, W, bodyYaw, handQ, curl) {
+        const out = baseSRAfh(inst, side, W, bodyYaw, handQ, curl);
+        try {
+          const H = inst && inst.fh && inst.fh[side === 'L' ? 'L' : 'R'];
+          if (H) { if (curl) fhPose(H, curl); H.holder.updateMatrixWorld(true); }
+        } catch (e) { }
+        return out;
+      };
+      // your own: seen by your own eyes (the arms layer) and by every other camera (the body layer); the skin taken
+      // from survivor.glb's texture once it's in
+      const baseSetupFh = setupSurvivorGLB;
+      setupSurvivorGLB = function (model) {
+        const out = baseSetupFh(model);
+        try {
+          if (FH.mat) { const old = FH.mat.map; FH.mat.map = survivorSkinTexture(); FH.mat.needsUpdate = true; if (old) old.dispose(); }
+          const inst = survivorRig && survivorRig.local;
+          if (inst && inst.fh) for (const H of Object.values(inst.fh)) H.mesh.layers.mask = (1 << SURVIVOR_ARMS_LAYER) | (1 << SURVIVOR_BODY_LAYER);
+        } catch (e) { console.warn('[Hands] setup', e); }
+        return out;
+      };
+    }
+    // a torn-off arm keeps its hand: the hand is baked into the piece in the pose it was in
+    {
+      const _fhV = new THREE.Vector3();
+      const baseBPfh = sv3BakedPiece;
+      sv3BakedPiece = function (r, part) {
+        const inst = r ? r.rig : (survivorRig && survivorRig.local);
+        const H = part !== 'H' && inst && inst.fh && inst.fh[part];
+        const g = baseBPfh(r, part);
+        try {
+          if (g && H) {
+            const m = H.mesh, P = m.geometry.attributes.position, n = P.count;
+            m.updateMatrixWorld(true); m.skeleton.update();
+            const pos = new Float32Array(n * 3);
+            g.updateMatrixWorld(true);
+            const inv = g.matrixWorld.clone().invert();
+            for (let i = 0; i < n; i++) { m.getVertexPosition(i, _fhV); _fhV.applyMatrix4(m.matrixWorld).applyMatrix4(inv); pos[i * 3] = _fhV.x; pos[i * 3 + 1] = _fhV.y; pos[i * 3 + 2] = _fhV.z; }
+            if (pos.every(Number.isFinite)) {
+              const geo = new THREE.BufferGeometry();
+              geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+              geo.setAttribute('uv', m.geometry.attributes.uv);
+              geo.setIndex(m.geometry.index); geo.computeVertexNormals();
+              const hm = new THREE.Mesh(geo, H.glb ? H.mesh.material : fhMaterial()); hm.castShadow = true; hm.userData.fhHand = true;
+              g.add(hm);
+            }
+          }
+        } catch (e) { console.warn('[Hands] torn arm', e); }
+        return g;
+      };
+    }
+    window.__fh = { FH, make: fhMakeHand, pose: fhPose };
+
+    // =====================================================================
+    //  HAND.GLB SURVIVOR HANDS (r109): the survivor's hands are your hand.glb (a left hand; the right hand is the same
+    //  model mirrored across X), on your own body and every other player's (and every copy of a survivor)
+    //  - loaded from ./hand.glb next to the page (cache-busted), sized to the survivor model's wrist / forearm and
+    //    pivoted at its wrist, in the controller's grip frame on the model's hand bone (right where the faceted hands
+    //    were), the wrist chain / charm cuff just behind it
+    //  - skin: a dark charcoal-brown monkey skin painted for it (colour from survivor.glb's own hand skin, with fine
+    //    creases and pores, and a matching bump map), roughness 0.85, metalness 0, double-sided (the mirrored right hand
+    //    never turns inside out)
+    //  - hand.glb has no bones, so its vertices are split by where they are in the model: the inner finger, the outer
+    //    finger and the side thumb, each skinned to a knuckle joint and a middle joint so it bends smoothly where it
+    //    meets the palm. Trigger curls only the inner (index / middle) finger, Grip only the outer (pinky) finger,
+    //    X (left) / A (right) only that hand's thumb, across the palm
+    //  - until hand.glb arrives (or if it can't be loaded) the faceted hands stand in; every hand already built is
+    //    swapped for hand.glb the moment it loads
+    // =====================================================================
+    const HG = { geo: null, bones: null, ready: false, mat: null, insts: [], tex: null };
+    const HAND_GLB_URL = './hand.glb';
+    // ---------- the skin ----------
+    function hgSkinColour() {
+      // survivor.glb's own dark hand skin (the same patch as before), averaged; or its known colour
+      let r = 0x4e, g = 0x3f, b = 0x3f;
+      try {
+        const img = survivorGlbMap && survivorGlbMap.image;
+        if (img && img.width) {
+          const c = document.createElement('canvas'); c.width = c.height = 8;
+          const x = c.getContext('2d', { willReadFrequently: true });
+          x.drawImage(img, 0.28125 * img.width, 0.6015625 * img.height, 0.046875 * img.width, 0.046875 * img.height, 0, 0, 8, 8);
+          const d = x.getImageData(0, 0, 8, 8).data; let R = 0, G = 0, B = 0;
+          for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; }
+          const n = d.length / 4; r = R / n; g = G / n; b = B / n;
+        }
+      } catch (e) { }
+      return [r, g, b];
+    }
+    function hgPaintSkin(colC, bumpC) {
+      const S = colC.width, [r0, g0, b0] = hgSkinColour();
+      const g = colC.getContext('2d'), h = bumpC.getContext('2d');
+      const col = (k, a = 1) => `rgba(${Math.max(0, Math.min(255, r0 * k)) | 0},${Math.max(0, Math.min(255, g0 * k)) | 0},${Math.max(0, Math.min(255, b0 * k)) | 0},${a})`;
+      g.fillStyle = col(1); g.fillRect(0, 0, S, S);
+      h.fillStyle = '#808080'; h.fillRect(0, 0, S, S);
+      // mottling: soft darker and lighter patches
+      for (let k = 0; k < 140; k++) {
+        const x = Math.random() * S, y = Math.random() * S, rr = 8 + Math.random() * 46, kk = 0.8 + Math.random() * 0.35;
+        const gd = g.createRadialGradient(x, y, 0, x, y, rr); gd.addColorStop(0, col(kk, 0.35)); gd.addColorStop(1, col(kk, 0));
+        g.fillStyle = gd; g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+      }
+      // fine creases (darker in the colour, grooves in the bump)
+      for (let k = 0; k < 520; k++) {
+        const x = Math.random() * S, y = Math.random() * S, L = 4 + Math.random() * 16, a = (Math.random() - 0.5) * 0.9 + (k % 3 === 0 ? Math.PI / 2 : 0);
+        g.strokeStyle = col(0.68, 0.45); g.lineWidth = 0.6 + Math.random() * 0.8;
+        h.strokeStyle = 'rgba(40,40,40,0.55)'; h.lineWidth = 0.8 + Math.random();
+        for (const c of [g, h]) { c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a) * L * 0.5 + (Math.random() - 0.5) * 3, y + Math.sin(a) * L * 0.5, x + Math.cos(a) * L, y + Math.sin(a) * L); c.stroke(); }
+      }
+      // pores
+      for (let k = 0; k < 2600; k++) {
+        const x = Math.random() * S, y = Math.random() * S, rr = 0.4 + Math.random() * 0.9;
+        g.fillStyle = col(0.75, 0.5); g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill();
+        h.fillStyle = 'rgba(70,70,70,0.6)'; h.beginPath(); h.arc(x, y, rr, 0, Math.PI * 2); h.fill();
+      }
+      // a few lighter raised bumps
+      for (let k = 0; k < 600; k++) {
+        const x = Math.random() * S, y = Math.random() * S, rr = 0.6 + Math.random() * 1.4;
+        g.fillStyle = col(1.12, 0.35); g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill();
+        h.fillStyle = 'rgba(190,190,190,0.5)'; h.beginPath(); h.arc(x, y, rr, 0, Math.PI * 2); h.fill();
+      }
+    }
+    function hgMaterial() {
+      if (HG.mat) return HG.mat;
+      const colC = document.createElement('canvas'), bumpC = document.createElement('canvas');
+      colC.width = colC.height = bumpC.width = bumpC.height = 512;
+      hgPaintSkin(colC, bumpC);
+      const map = new THREE.CanvasTexture(colC); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      const bump = new THREE.CanvasTexture(bumpC); bump.colorSpace = THREE.NoColorSpace; bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+      HG.tex = { colC, bumpC, map, bump };
+      HG.mat = new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 1.2, roughness: 0.85, metalness: 0.0, side: THREE.DoubleSide });
+      return HG.mat;
+    }
+    function hgRepaint() {                                                   // (survivor.glb's texture arrived: its colour)
+      if (!HG.tex) return;
+      hgPaintSkin(HG.tex.colC, HG.tex.bumpC);
+      HG.tex.map.needsUpdate = true; HG.tex.bump.needsUpdate = true;
+    }
+    // ---------- hand.glb, made ready: in the left hand's grip frame (fingers -Y, palm +X, thumb -Z), in units of the
+    // model's forearm radius at the wrist, its wrist at the origin, skinned to a palm, two two-joint fingers and a
+    // two-joint thumb (found by where its vertices are) ----------
+    function hgPrepare(scene) {
+      let src = null;
+      scene.updateMatrixWorld(true);
+      scene.traverse((o) => { if (!src && o.isMesh && o.geometry && o.geometry.attributes.position) src = o; });
+      if (!src) throw new Error('hand.glb has no mesh');
+      const geo0 = src.geometry.index ? src.geometry.toNonIndexed() : src.geometry.clone();
+      geo0.applyMatrix4(src.matrixWorld);
+      geo0.computeBoundingBox();
+      const bb = geo0.boundingBox, P = geo0.attributes.position, N = geo0.attributes.normal, n = P.count;
+      const minX = bb.min.x, W = bb.max.x - bb.min.x, minY = bb.min.y, H = bb.max.y - bb.min.y;
+      // the layout of hand.glb (fingers up +Y, the thumb out to +X, the palm towards -Z), as fractions of its box
+      const splitX = minX + 0.323 * W, thumbX = minX + 0.68 * W;           // between the two fingers; where the thumb leaves the palm
+      const knuckleY = minY + 0.466 * H, midY = minY + 0.742 * H;          // the fingers' knuckles and middle joints
+      const thumbBase = new THREE.Vector3(minX + 0.696 * W, minY + 0.222 * H, 0), thumbDir = new THREE.Vector3(0.894, 0.45, 0).normalize(), thumbLen = 0.35 * W;
+      // the palm's width (just below the fingers, the thumb left out) sets the size: 2.55 forearm radii across
+      let pMin = Infinity, pMax = -Infinity, zs = 0, zn = 0, wz = 0, wzn = 0;
+      for (let i = 0; i < n; i++) {
+        const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+        if (y > minY + 0.3 * H && y < minY + 0.42 * H && x < thumbX) { if (x < pMin) pMin = x; if (x > pMax) pMax = x; }
+        if (y < minY + 0.04 * H) { wz += z; wzn++; zs += x; zn++; }
+      }
+      const palmW = Math.max(1e-6, pMax - pMin), k = 2.55 / palmW;
+      const pivot = new THREE.Vector3(zn ? zs / zn : (pMin + pMax) / 2, minY, wzn ? wz / wzn : 0);   // the middle of the wrist
+      // the joints' depth: the middle of each finger / the thumb at that height
+      const meanZ = (test) => { let s = 0, c = 0; for (let i = 0; i < n; i++) if (test(P.getX(i), P.getY(i))) { s += P.getZ(i); c++; } return c ? s / c : 0; };
+      const band = 0.03 * H;
+      const iK = new THREE.Vector3(0, knuckleY, meanZ((x, y) => x > splitX && x < thumbX && Math.abs(y - knuckleY) < band));
+      const oK = new THREE.Vector3(0, knuckleY, meanZ((x, y) => x < splitX && Math.abs(y - knuckleY) < band));
+      const iM = new THREE.Vector3(0, midY, meanZ((x, y) => x > splitX && x < thumbX && Math.abs(y - midY) < band));
+      const oM = new THREE.Vector3(0, midY, meanZ((x, y) => x < splitX && Math.abs(y - midY) < band));
+      const meanX = (test, dflt) => { let s = 0, c = 0; for (let i = 0; i < n; i++) { const x = P.getX(i); if (test(x, P.getY(i))) { s += x; c++; } } return c ? s / c : dflt; };
+      iK.x = iM.x = meanX((x, y) => x > splitX && x < thumbX && Math.abs(y - knuckleY) < band, splitX + 0.15 * W);
+      oK.x = oM.x = meanX((x, y) => x < splitX && Math.abs(y - knuckleY) < band, splitX - 0.15 * W);
+      thumbBase.z = meanZ((x, y) => x > thumbX && y < knuckleY);
+      const tJ0 = thumbBase.clone().addScaledVector(thumbDir, 0.3 * thumbLen), tJ1 = thumbBase.clone().addScaledVector(thumbDir, 0.62 * thumbLen);
+      // into the grip frame: x -> -Z, y -> -Y, z -> -X (a turn, not a mirror), scaled to forearm radii, the heel of the
+      // palm 0.3 up inside the end of the forearm
+      const G = (p, out = new THREE.Vector3()) => out.set(-(p.z - pivot.z) * k, -(p.y - pivot.y) * k + 0.3, -(p.x - pivot.x) * k);
+      const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      const _p = new THREE.Vector3(), _q = new THREE.Vector3(), w = new Float32Array(7), ord = [0, 1, 2, 3, 4, 5, 6];
+      for (let i = 0; i < n; i++) {
+        _p.set(P.getX(i), P.getY(i), P.getZ(i));
+        G(_p, _q); pos[i * 3] = _q.x; pos[i * 3 + 1] = _q.y; pos[i * 3 + 2] = _q.z;
+        if (N) { nor[i * 3] = -N.getZ(i); nor[i * 3 + 1] = -N.getY(i); nor[i * 3 + 2] = -N.getX(i); }
+        w.fill(0);
+        const along = _q.copy(_p).sub(thumbBase).dot(thumbDir);
+        if (_p.x > thumbX - 0.01 * W && _p.y < knuckleY - 0.04 * H && along > 0) {
+          // the thumb
+          const t0 = ss(0.05 * thumbLen, 0.32 * thumbLen, along), t1 = ss(0.5 * thumbLen, 0.72 * thumbLen, along);
+          w[0] = 1 - t0; w[5] = t0 * (1 - t1); w[6] = t0 * t1;
+        } else {
+          // the fingers (above their knuckles), inner or outer by which side of the gap they're on
+          const r0 = _p.x < thumbX + 0.02 * W ? ss(knuckleY - 0.05 * H, knuckleY + 0.035 * H, _p.y) : 0;
+          const r1 = ss(midY - 0.03 * H, midY + 0.03 * H, _p.y), fs = ss(splitX - 0.02 * W, splitX + 0.02 * W, _p.x);
+          w[0] = 1 - r0; w[1] = r0 * (1 - r1) * fs; w[2] = r0 * r1 * fs; w[3] = r0 * (1 - r1) * (1 - fs); w[4] = r0 * r1 * (1 - fs);
+        }
+        ord.sort((a, b) => w[b] - w[a]);
+        let t = 0; for (let c = 0; c < 4; c++) t += w[ord[c]];
+        for (let c = 0; c < 4; c++) { si[i * 4 + c] = ord[c]; sw[i * 4 + c] = t > 0 ? w[ord[c]] / t : (c === 0 ? 1 : 0); }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      if (N) geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); else geo.computeVertexNormals();
+      if (geo0.attributes.uv) geo.setAttribute('uv', geo0.attributes.uv);
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      geo.computeBoundingSphere();
+      HG.geo = geo;
+      HG.bones = { iK: G(iK), iM: G(iM), oK: G(oK), oM: G(oM), t0: G(tJ0), t1: G(tJ1) };
+      HG.ready = true;
+      console.info(`[HandGLB] ready: ${n} vertices, palm ${palmW.toFixed(2)} wide -> 2.55 forearm radii (x${k.toFixed(3)})`);
+    }
+    // one hand from hand.glb (the left hand as modelled; the right hand mirrored across X)
+    function hgMakeHand(mirror, mat) {
+      const B = HG.bones, root = new THREE.Bone(); root.name = 'hgPalm';
+      const mk = (parent, p, from) => { const b = new THREE.Bone(); b.position.copy(p).sub(from || new THREE.Vector3()); parent.add(b); return b; };
+      const i0 = mk(root, B.iK), i1 = mk(i0, B.iM, B.iK), o0 = mk(root, B.oK), o1 = mk(o0, B.oM, B.oK), t0 = mk(root, B.t0), t1 = mk(t0, B.t1, B.t0);
+      const mesh = new THREE.SkinnedMesh(HG.geo, mat);
+      mesh.add(root); mesh.frustumCulled = false; mesh.castShadow = false; mesh.userData.fhHand = true; mesh.userData.kcSkip = true; mesh.raycast = () => { };
+      if (!mirror) mesh.scale.x = -Math.abs(mesh.scale.x);                    // the right hand: hand.glb mirrored across X
+      // (side -1: the bones turn as on the left hand; the mirror carries the right hand's the other way)
+      return { mesh, bones: [root, i0, i1, o0, o1, t0, t1], side: -1, inner: [i0, i1], outer: [o0, o1], thumb: [t0, t1], c: [0, 0, 0], glb: true };
+    }
+    // every hand made from now on comes from hand.glb (once it's in)
+    function hgMatFor(mat) {
+      const base = hgMaterial();
+      if (mat && mat !== FH.mat && mat.clippingPlanes && mat.clippingPlanes.length) { const m = base.clone(); m.clippingPlanes = mat.clippingPlanes; m.clipShadows = false; return m; }
+      return base;
+    }
+    {
+      const baseMakeHG = fhMakeHand;
+      fhMakeHand = function (mirror, mat) {
+        if (HG.ready) return hgMakeHand(mirror, hgMatFor(mat));
+        return baseMakeHG(mirror, mat);
+      };
+      const baseAttachHG = fhAttach;
+      fhAttach = function (inst, material) {
+        const out = baseAttachHG(inst, material);
+        if (inst && inst.fh) { HG.insts.push(new WeakRef(inst)); if (HG.insts.length > 200) HG.insts = HG.insts.filter((r) => r.deref()); }
+        return out;
+      };
+    }
+    // the moment hand.glb arrives: every hand already on a body is swapped for it
+    function hgSwapAll() {
+      const alive = [];
+      for (const ref of HG.insts) {
+        const inst = ref.deref(); if (!inst || !inst.fh) continue;
+        alive.push(ref);
+        for (const side of ['L', 'R']) {
+          const H = inst.fh[side]; if (!H || H.glb || !H.holder) continue;
+          const holder = H.holder, mat = hgMatFor(H.mesh.material);
+          const N = hgMakeHand(side === 'L', mat);
+          N.mesh.layers.mask = H.mesh.layers.mask;
+          holder.remove(H.mesh);
+          holder.add(N.mesh);
+          holder.updateMatrixWorld(true);
+          N.mesh.bind(new THREE.Skeleton(N.bones));
+          N.holder = holder;
+          try { fhPose(N, H.lastCurl || [0, 0, 0]); } catch (e) { }
+          inst.fh[side] = N;
+        }
+      }
+      HG.insts = alive;
+    }
+    // (the last curl each hand was given, so a swapped hand keeps its fingers where they were)
+    {
+      const basePoseHG = fhPose;
+      fhPose = function (H, curl) { H.lastCurl = curl ? [curl[0] || 0, curl[1] || 0, curl[2] || 0] : H.lastCurl; return basePoseHG(H, curl); };
+    }
+    // survivor.glb's texture arrived after the skin was painted: paint it again in its colour
+    {
+      const baseSetupHG = setupSurvivorGLB;
+      setupSurvivorGLB = function (model) { const out = baseSetupHG(model); try { hgRepaint(); } catch (e) { } return out; };
+    }
+    // ---------- loading hand.glb (next to the page, never cached) ----------
+    {
+      const loader = new GLTFLoader();
+      const url = HAND_GLB_URL + '?v=' + Date.now();
+      console.info(`[HandGLB] loading ${new URL(url, window.location.href).href} ...`);
+      loader.load(url, (gltf) => {
+        try {
+          if (gltf.animations && gltf.animations.length > 0) console.info(`[HandGLB] ${gltf.animations.length} animation(s) in the file (not used: the fingers are driven by your buttons)`);
+          gltf.scene.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } });
+          hgMaterial();
+          hgPrepare(gltf.scene);
+          hgSwapAll();
+          glbStatus('[GLB SUCCESS] hand.glb: survivor hands', 'ok', 6000);
+        } catch (e) {
+          console.error('[HandGLB] could not set up hand.glb', e);
+          glbError(`HAND.GLB SETUP ERROR: ${e && e.message || e}\n(the faceted hands stay)`, e);
+        }
+      }, undefined, (err) => {
+        glbError(`HAND.GLB LOAD ERROR: ${err && err.message || err}\nURL: ${new URL(HAND_GLB_URL, window.location.href).href}\n(the faceted hands stay until it's there)`, err);
+      });
+    }
+    window.__hg = { HG, prepare: hgPrepare, make: hgMakeHand, swap: hgSwapAll };
+
+    // =====================================================================
+    //  PLAYER IDS AND THE DEV TEST ROOM (r110)
+    //  - your permanent Player ID (see PLAYER_ID at the top) is on the waiting-room computer's PLAYER ID tab (and its
+    //    NAME tab), and goes out with your state so everyone in your room sees each other's IDs
+    //  - developers (DEV_PLAYER_IDS at the top, or ?dev=1) get a DEV TEST ROOM button on that tab; nobody else sees it
+    //  - the DEV TEST ROOM: a clean, brightly lit room (grid floor, light panels overhead) away from everything else,
+    //    with a large framed full-body mirror that reflects you live (your whole survivor.glb body and head, its talking
+    //    mouth, your hand.glb hands and your wrist charms, all moving as you do) and a RETURN TO WAITING ROOM door (press
+    //    its button, or just walk into the doorway)
+    //    (the room is part of the waiting room as far as the game goes: no match, no monster, no timers run there)
+    // =====================================================================
+    const DEVR = { x: 0, z: -175, w: 10, d: 10, h: 3.4, built: false, inRoom: false, fade: null, mirror: null, door: null, group: null };
+    // ---------- your Player ID goes out with your state ----------
+    {
+      const baseExtraPID = r67StateExtra;
+      r67StateExtra = function (d) { const out = baseExtraPID(d); try { d.pid = PLAYER_ID; } catch (e) { } return out; };
+    }
+    // ---------- the live mirror: the room drawn again from a reflected camera into a texture, every frame it's seen ----------
+    // (the reflected camera sees the default layer, layer 1 and the full-body layer your own eyes never draw, so the
+    // mirror shows your whole body and head; the arms-only copy your eyes see is left out so nothing is doubled)
+    function devMakeMirror(w, h) {
+      const rt = new THREE.WebGLRenderTarget(1024, Math.round(1024 * h / w), { samples: 4, type: THREE.HalfFloatType });
+      const textureMatrix = new THREE.Matrix4();
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { tDiffuse: { value: rt.texture }, textureMatrix: { value: textureMatrix }, tint: { value: new THREE.Color(0xe4e8ec) } },
+        vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv;
+          #include <common>
+          #include <logdepthbuf_pars_vertex>
+          void main() { vUv = textureMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          #include <logdepthbuf_vertex>
+          }`,
+        fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 tint; varying vec4 vUv;
+          #include <logdepthbuf_pars_fragment>
+          void main() {
+            #include <logdepthbuf_fragment>
+            vec4 base = texture2DProj(tDiffuse, vUv);
+            gl_FragColor = vec4(base.rgb * tint, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      mesh.userData.kcSkip = true;
+      const cam = new THREE.PerspectiveCamera();
+      cam.layers.mask = (1 << 0) | (1 << 1) | (1 << SURVIVOR_BODY_LAYER);
+      const _rp = new THREE.Vector3(), _cp = new THREE.Vector3(), _rot = new THREE.Matrix4(), _n = new THREE.Vector3(), _view = new THREE.Vector3(),
+            _look = new THREE.Vector3(), _tgt = new THREE.Vector3(), _plane = new THREE.Plane(), _clip = new THREE.Vector4(), _q = new THREE.Vector4();
+      let busy = false;
+      mesh.onBeforeRender = function (renderer_, scene_, camera_) {
+        if (busy || !DEVR.inRoom) return;
+        _rp.setFromMatrixPosition(mesh.matrixWorld);
+        _cp.setFromMatrixPosition(camera_.matrixWorld);
+        _rot.extractRotation(mesh.matrixWorld);
+        _n.set(0, 0, 1).applyMatrix4(_rot);
+        _view.subVectors(_rp, _cp);
+        if (_view.dot(_n) > 0) return;                                       // (seen from behind)
+        _view.reflect(_n).negate().add(_rp);
+        _rot.extractRotation(camera_.matrixWorld);
+        _look.set(0, 0, -1).applyMatrix4(_rot).add(_cp);
+        _tgt.subVectors(_rp, _look).reflect(_n).negate().add(_rp);
+        cam.position.copy(_view);
+        cam.up.set(0, 1, 0).applyMatrix4(_rot).reflect(_n);
+        cam.lookAt(_tgt);
+        cam.far = camera_.far;
+        cam.updateMatrixWorld();
+        cam.projectionMatrix.copy(camera_.projectionMatrix);
+        textureMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+        textureMatrix.multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(mesh.matrixWorld);
+        // the mirror's own plane is the near plane (nothing behind the wall gets into the reflection)
+        _plane.setFromNormalAndCoplanarPoint(_n, _rp).applyMatrix4(cam.matrixWorldInverse);
+        _clip.set(_plane.normal.x, _plane.normal.y, _plane.normal.z, _plane.constant);
+        const e = cam.projectionMatrix.elements;
+        _q.set((Math.sign(_clip.x) + e[8]) / e[0], (Math.sign(_clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+        _clip.multiplyScalar(2 / _clip.dot(_q));
+        e[2] = _clip.x; e[6] = _clip.y; e[10] = _clip.z + 1 - 0.003; e[14] = _clip.w;
+        cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+        busy = true; mesh.visible = false;
+        const rt0 = renderer_.getRenderTarget(), xr0 = renderer_.xr.enabled, sh0 = renderer_.shadowMap.autoUpdate;
+        try {
+          renderer_.xr.enabled = false; renderer_.shadowMap.autoUpdate = false;
+          renderer_.setRenderTarget(rt); renderer_.state.buffers.depth.setMask(true);
+          if (renderer_.autoClear === false) renderer_.clear();
+          renderer_.render(scene_, cam);
+        } catch (err) { if (!DEVR.warned) { DEVR.warned = true; console.warn('[DevRoom] mirror', err); } }
+        finally {
+          renderer_.xr.enabled = xr0; renderer_.shadowMap.autoUpdate = sh0;
+          renderer_.setRenderTarget(rt0);
+          if (camera_.viewport !== undefined) renderer_.state.viewport(camera_.viewport);
+          mesh.visible = true; busy = false;
+        }
+      };
+      return { mesh, rt, cam };
+    }
+    // ---------- the room (built the first time a developer goes in) ----------
+    function devRoomBuild() {
+      if (DEVR.built) return;
+      DEVR.built = true;
+      const R = DEVR, g = new THREE.Group(); g.name = 'devTestRoom';
+      R.group = g; scene.add(g);
+      // the grid floor: 1 m squares with a fine half-metre line, the middle lines brighter
+      const gridTex = canvasTexture(256, (c, S) => {
+        c.fillStyle = '#2c3036'; c.fillRect(0, 0, S, S);
+        c.strokeStyle = 'rgba(160,170,185,0.25)'; c.lineWidth = 2; c.beginPath(); c.moveTo(S / 2, 0); c.lineTo(S / 2, S); c.moveTo(0, S / 2); c.lineTo(S, S / 2); c.stroke();
+        c.strokeStyle = 'rgba(190,205,225,0.75)'; c.lineWidth = 5; c.strokeRect(0, 0, S, S);
+      }, 1);
+      gridTex.wrapS = gridTex.wrapT = THREE.RepeatWrapping; gridTex.repeat.set(R.w, R.d); gridTex.anisotropy = 8;
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(R.w, R.d).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: gridTex, roughness: 0.7, metalness: 0.05 }));
+      floor.position.set(R.x, 0, R.z); floor.receiveShadow = true; g.add(floor);
+      const axis = new THREE.MeshBasicMaterial({ color: 0x4aa8ff });
+      for (const [w, d] of [[R.w, 0.03], [0.03, R.d]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), axis); m.position.set(R.x, 0.002, R.z); g.add(m); }
+      // walls, ceiling, skirting, light panels
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.85 });
+      const ceilMat = new THREE.MeshStandardMaterial({ color: 0x5a6068, roughness: 0.9 });
+      const trimMat2 = new THREE.MeshStandardMaterial({ color: 0x23272d, roughness: 0.6, metalness: 0.2 });
+      const T = 0.2, box = (mat, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+      box(wallMat, R.x, R.h / 2, R.z - R.d / 2 - T / 2, R.w + 2 * T, R.h, T);                                   // north (the mirror)
+      box(wallMat, R.x - R.w / 2 - T / 2, R.h / 2, R.z, T, R.h, R.d);                                          // west
+      box(wallMat, R.x + R.w / 2 + T / 2, R.h / 2, R.z, T, R.h, R.d);                                          // east
+      // south: the wall either side of the doorway, and above it
+      const DW = 1.2, DH = 2.3;
+      const WL = R.w / 2 + T - DW / 2, WX = DW / 2 + WL / 2;                 // (each side of the doorway: its width, its centre off the middle)
+      box(wallMat, R.x - WX, R.h / 2, R.z + R.d / 2 + T / 2, WL, R.h, T);
+      box(wallMat, R.x + WX, R.h / 2, R.z + R.d / 2 + T / 2, WL, R.h, T);
+      box(wallMat, R.x, DH + (R.h - DH) / 2, R.z + R.d / 2 + T / 2, DW, R.h - DH, T);
+      box(ceilMat, R.x, R.h + 0.05, R.z, R.w + 2 * T, 0.1, R.d + 2 * T);
+      for (const [x, z, w, d] of [[0, -R.d / 2 + 0.02, R.w, 0.04], [0, R.d / 2 - 0.02, R.w, 0.04], [-R.w / 2 + 0.02, 0, 0.04, R.d], [R.w / 2 - 0.02, 0, 0.04, R.d]]) box(trimMat2, R.x + x, 0.06, R.z + z, w, 0.12, d);
+      const panelMat = new THREE.MeshBasicMaterial({ color: 0xfff8ec, fog: false });
+      for (const x of [-2.5, 2.5]) for (const z of [-2.5, 2.5]) {
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.9).rotateX(Math.PI / 2), panelMat); p.position.set(R.x + x, R.h - 0.005, R.z + z); g.add(p);
+        box(trimMat2, R.x + x, R.h + 0.005, R.z + z, 2.3, 0.02, 1.0);
+      }
+      // the overhead light (the lantern light pool lights whichever of these is nearest you)
+      for (const [x, z] of [[0, -1.5], [0, 2.0]]) lightSources.push({ x: R.x + x, y: R.h - 0.3, z: R.z + z, color: 0xfff4e4, intensity: 30, distance: 14, weight: 8 });
+      // the solid parts: floor, walls, ceiling (the doorway is open, the door slab at its back is solid)
+      addBoxCollider(R.x, -0.5, R.z, R.w + 2, 0.5, R.d + 2);
+      addBoxCollider(R.x, 0, R.z - R.d / 2 - T / 2, R.w + 2 * T, R.h, T);
+      addBoxCollider(R.x - R.w / 2 - T / 2, 0, R.z, T, R.h, R.d);
+      addBoxCollider(R.x + R.w / 2 + T / 2, 0, R.z, T, R.h, R.d);
+      addBoxCollider(R.x - WX, 0, R.z + R.d / 2 + T / 2, WL, R.h, T);
+      addBoxCollider(R.x + WX, 0, R.z + R.d / 2 + T / 2, WL, R.h, T);
+      addBoxCollider(R.x, DH, R.z + R.d / 2 + T / 2, DW, R.h - DH, T);
+      addBoxCollider(R.x, R.h, R.z, R.w + 2 * T, 0.1, R.d + 2 * T);
+      addBoxCollider(R.x, 0, R.z + R.d / 2 + T + 0.12, DW + 0.2, DH, 0.08);                                    // the door slab
+      // the door: a dark frame, a steel-blue slab at the back of the doorway, a lit EXIT sign over it
+      const doorMat = new THREE.MeshStandardMaterial({ color: 0x31465e, roughness: 0.55, metalness: 0.3 });
+      box(doorMat, R.x, DH / 2, R.z + R.d / 2 + T + 0.12, DW, DH, 0.06);
+      for (const sx of [-1, 1]) box(trimMat2, R.x + sx * (DW / 2 + 0.05), DH / 2, R.z + R.d / 2 + 0.01, 0.1, DH + 0.1, 0.06);
+      box(trimMat2, R.x, DH + 0.05, R.z + R.d / 2 + 0.01, DW + 0.2, 0.1, 0.06);
+      const exitSign = makePanel(0.7, 0.2, 280, 80, (c, p) => {
+        c.fillStyle = '#0b3a1c'; c.fillRect(0, 0, p.cw, p.ch); c.fillStyle = '#5dff8a'; c.font = `bold 52px ${UI_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('EXIT', p.cw / 2, p.ch / 2 + 2);
+      }, () => { }, { opaque: true });
+      exitSign.mesh.position.set(R.x, DH + 0.32, R.z + R.d / 2 - 0.005); exitSign.mesh.rotation.y = Math.PI; g.add(exitSign.mesh); redrawPanel(exitSign);
+      // the RETURN TO WAITING ROOM button (on the wall beside the doorway, facing into the room)
+      const back = makePanel(0.9, 0.42, 720, 336, (c, p) => {
+        const W = p.cw, H = p.ch;
+        c.fillStyle = '#12161c'; c.fillRect(0, 0, W, H);
+        c.strokeStyle = 'rgba(160,200,255,0.6)'; c.lineWidth = 4; c.strokeRect(6, 6, W - 12, H - 12);
+        c.fillStyle = '#cfe2ff'; c.font = `bold 34px ${UI_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DEV TEST ROOM', W / 2, 52); c.textAlign = 'left';
+        drawButton(c, 40, 110, W - 80, 150, DEVR.fade ? 'GOING...' : 'RETURN TO WAITING ROOM', { hover: uiButton(p, 'back', 40, 110, W - 80, 150), size: 34 });
+        c.fillStyle = 'rgba(207,226,255,0.6)'; c.font = `20px ${UI_FONT}`; c.textAlign = 'center'; c.fillText('or walk out through the door', W / 2, 300); c.textAlign = 'left';
+      }, (id) => { if (id === 'back') { devRoomLeave(); redrawPanel(back); } }, { opaque: true });
+      back.mesh.position.set(R.x + DW / 2 + 0.75, 1.25, R.z + R.d / 2 - 0.005); back.mesh.rotation.y = Math.PI; g.add(back.mesh); redrawPanel(back);
+      R.back = back;
+      // a sign on the wall facing the mirror's side
+      const sign = makePanel(2.4, 0.5, 960, 200, (c, p) => {
+        c.fillStyle = '#1a1f26'; c.fillRect(0, 0, p.cw, p.ch);
+        c.fillStyle = '#e8eef6'; c.font = `bold 72px ${UI_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DEV TEST ROOM', p.cw / 2, 78);
+        c.fillStyle = 'rgba(232,238,246,0.6)'; c.font = `26px ${UI_FONT}`; c.fillText('developers only: avatar, hands and charm checks', p.cw / 2, 154); c.textAlign = 'left';
+      }, () => { }, { opaque: true });
+      sign.mesh.position.set(R.x - R.w / 2 + 0.005, 2.55, R.z); sign.mesh.rotation.y = Math.PI / 2; g.add(sign.mesh); redrawPanel(sign);
+      // the mirror: 1.7 x 2.2 m on the north wall, in a dark steel frame, its bottom just off the floor
+      const MW = 1.7, MH = 2.2, MY = 0.06 + MH / 2, MZ = R.z - R.d / 2 + 0.06;
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.4, metalness: 0.6 });
+      for (const [x, y, w, h] of [[0, MH / 2 + 0.05, MW + 0.2, 0.1], [0, -MH / 2 - 0.05, MW + 0.2, 0.1], [-MW / 2 - 0.05, 0, 0.1, MH], [MW / 2 + 0.05, 0, 0.1, MH]]) box(frameMat, R.x + x, MY + y, MZ - 0.02, w, h, 0.08);
+      box(frameMat, R.x, MY, MZ - 0.05, MW + 0.2, MH + 0.2, 0.02);
+      const M = devMakeMirror(MW, MH);
+      M.mesh.position.set(R.x, MY, MZ + 0.005);
+      g.add(M.mesh);
+      R.mirror = M;
+      g.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+      g.visible = false;
+    }
+    // ---------- going in and out (a fade through black, like any trip) ----------
+    function devRoomBusy() { return !!DEVR.fade; }
+    function devRoomEnter() {
+      if (!isDeveloper() || DEVR.fade || travel || titleActive || currentMap !== 'waiting') return;
+      devRoomBuild();
+      DEVR.fade = { to: true, t: 0, swapped: false };
+      try { pcRedraw(); } catch (e) { }
+    }
+    function devRoomLeave() {
+      if (DEVR.fade || !DEVR.inRoom) return;
+      DEVR.fade = { to: false, t: 0, swapped: false };
+    }
+    function devRoomPlace(inRoom) {
+      DEVR.inRoom = inRoom;
+      if (DEVR.group) DEVR.group.visible = inRoom;
+      resetLocomotion();                                                   // (puts you at the waiting room's spawn in the headset)
+      if (inRoom) {
+        if (renderer.xr.isPresenting) { playerRig.position.x = DEVR.x; playerRig.position.z = DEVR.z + 2.6; playerRig.rotation.set(0, 0, 0); }
+        else placeDesktopCamera([DEVR.x + 0.4, 1.15, DEVR.z + 3.6], [DEVR.x, 0.95, DEVR.z - DEVR.d / 2]);
+      } else if (!renderer.xr.isPresenting) placeDesktopCamera([WAIT_ROOM.x + 0.5, 1.05, WAIT_ROOM.z + 2.9], [WAIT_ROOM.x, 0.95, WAIT_ROOM.z - WAIT_ROOM.d / 2]);
+      if (DEVR.back) redrawPanel(DEVR.back);
+      try { pcRedraw(); } catch (e) { }
+    }
+    const _devH = new THREE.Vector3();
+    function updateDevRoom(dt) {
+      // a match, the lobby, or anything that takes you out of the waiting room: you're out of the dev room too
+      if (DEVR.inRoom && (currentMap !== 'waiting' || titleActive || travel)) {
+        DEVR.inRoom = false; if (DEVR.group) DEVR.group.visible = false; DEVR.fade = null;
+      }
+      const F = DEVR.fade;
+      if (F) {
+        F.t += dt;
+        const T_OUT = 0.45, T_IN = 0.9;
+        let f;
+        if (!F.swapped) { f = Math.min(1, F.t / T_OUT); if (F.t >= T_OUT) { F.swapped = true; F.t = 0; f = 1; devRoomPlace(F.to); } }
+        else { f = Math.max(0, 1 - F.t / T_IN); if (F.t >= T_IN) { DEVR.fade = null; if (DEVR.back) redrawPanel(DEVR.back); try { pcRedraw(); } catch (e) { } } }
+        travelFadeMat.opacity = f; travelFade.visible = f > 0.001;
+        return;
+      }
+      // walking out through the doorway takes you back
+      if (DEVR.inRoom && renderer.xr.isPresenting) {
+        headWorld(_devH);
+        if (Math.abs(_devH.x - DEVR.x) < 0.6 && _devH.z > DEVR.z + DEVR.d / 2 + 0.02) devRoomLeave();
+      }
+    }
+    {
+      const baseNetDev = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetDev(dt);
+        try { updateDevRoom(dt); } catch (e) { if (!DEVR.warnedU) { DEVR.warnedU = true; console.warn('[DevRoom]', e); } }
+        return r;
+      };
+    }
+    window.__dev = { DEVR, enter: devRoomEnter, leave: devRoomLeave, id: () => PLAYER_ID, isDev: () => isDeveloper(), pcShot: (tab) => { pcClick('tab:' + tab); return pcPanel.canvas.toDataURL('image/png'); } };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
