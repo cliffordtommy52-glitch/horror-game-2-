@@ -6323,6 +6323,8 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'FIX', date: '01/12/26', title: 'CLEANER HANDS, SHAPE VIEW & DEV ROOM',
+        text: "No VOICE CHAT ON / MONSTER GLB: LOADED banners at startup. As THE SHAPE you no longer see his model from inside: your own coverall arms and pale hands sit on your controllers instead. Holding Grip closes the monster's whole hand round the machete or knife, and letting go drops it to the floor. Dev room: the mirror works again, no orange cubes, nothing disappears. Survivors get clean dark-brown three-fingered hands." },
       { tag: 'FIX', date: '01/12/26', title: 'MONSTER PICK & DEV ROOM FIXES',
         text: "Pick your monster in the menu: under MONSTER choose SUMMER CAMP SLASHER (machete) or THE SHAPE (kitchen knife). No more spikes across your view as the monster in the waiting room and the dev room, no added red eyes in the slasher's mask, the machete sits in his fist and drops when you let go of Grip, and the dev room's mirror is lighter on your headset. Without a hand.glb you just get the faceted hands, no error box." },
       { tag: 'NEW', date: '01/12/26', title: 'DEV ROOM: TEST DUMMIES',
@@ -21131,7 +21133,7 @@
       if (voice.ctx.state === 'suspended') voice.ctx.resume().catch(() => { });
       return voice.ctx;
     }
-    async function setVoice(on) {
+    async function setVoice(on, quiet) {
       voiceOn.v = !!on;
       if (on && !voice.stream) {
         try { voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
@@ -21142,7 +21144,7 @@
         const N = netState(); if (N.room) { try { N.room.addStream(voice.stream); } catch (e) { console.warn('[Voice] addStream', e); } }
       }
       if (voice.track) voice.track.enabled = voiceOn.v;                                      // mute / unmute, the connection stays
-      showToast(voiceOn.v ? 'VOICE CHAT ON' : 'VOICE CHAT OFF', voiceOn.v ? (netState().room ? 'Players near you can hear you' : 'Join a room on the waiting room computer to talk') : 'Your microphone is muted');
+      if (!quiet) showToast(voiceOn.v ? 'VOICE CHAT ON' : 'VOICE CHAT OFF', voiceOn.v ? (netState().room ? 'Players near you can hear you' : 'Join a room on the waiting room computer to talk') : 'Your microphone is muted');
       try { redrawPanel(menuPanel); } catch (e) { }
     }
     function voiceAttach(id, stream) {
@@ -23948,10 +23950,10 @@
         MONS.el.textContent = text;
         MONS.el.style.background = kind === 'ok' ? 'rgba(10,60,20,0.85)' : kind === 'bad' ? 'rgba(110,0,0,0.92)' : 'rgba(40,40,40,0.8)';
         MONS.el.style.color = kind === 'ok' ? '#8f8' : kind === 'bad' ? '#fff' : '#ddd';
-        MONS.el.style.display = 'block';
+        MONS.el.style.display = kind === 'ok' ? 'none' : 'block';           // (r115: no "LOADED" banner, only failures show)
         if (kind === 'ok') setTimeout(() => { if (MONS.kind === 'ok' && playerRole !== 'monster') MONS.el.style.display = 'none'; }, 12000);
       } catch (e) { }
-      if (kind !== 'wait') monStatusVR();
+      if (kind === 'bad') monStatusVR();
     }
     function monStatusVR() {
       try {
@@ -23974,7 +23976,7 @@
     }
     function updateMonStatus(dt) {
       // every time you become the monster, say again which monster you are
-      if (playerRole !== MONS.role) { MONS.role = playerRole; if (playerRole === 'monster' && MONS.kind !== 'wait') { monStatusVR(); if (MONS.el) MONS.el.style.display = 'block'; } }
+      if (playerRole !== MONS.role) { MONS.role = playerRole; if (playerRole === 'monster' && MONS.kind === 'bad') { monStatusVR(); if (MONS.el) MONS.el.style.display = 'block'; } }
       if (MONS.panel && MONS.panel.m.visible && (MONS.showT -= dt) <= 0) MONS.panel.m.visible = false;
     }
     function monPrepare(gltf) {
@@ -24116,7 +24118,7 @@
           const b = byName[file + 'Hand' + f + k]; if (!b) continue;
           const grp = f === 'Thumb' ? 'thumb' : (f === 'Index' || f === 'Middle') ? 'trig' : 'grip';
           const axis = f === 'Thumb' ? ax.thumb : grp === 'trig' ? ax.index : ax.ring;
-          inst.fingers[sd].push({ b, grp, axis: axis.clone().normalize(), ang: f === 'Thumb' ? 0.45 : 0.55 });   // (inward only, one axis, 0..0.55 rad)
+          inst.fingers[sd].push({ b, grp, axis: axis.clone().normalize(), ang: f === 'Thumb' ? 0.6 : 0.95 });   // (inward only, one axis; r115: closes right round the handle)
         }
       }
       return inst;
@@ -24363,7 +24365,7 @@
         for (const g of ['trig', 'grip', 'thumb']) S[g] += (THREE.MathUtils.clamp(+T[g] || 0, 0, 1) - S[g]) * Math.min(1, (dt || 0.016) * 14);
         for (const F of inst.fingers[sd]) {
           const r = F.b.userData.rest; if (!r) continue;
-          F.b.quaternion.copy(r.q).multiply(_mcQ.setFromAxisAngle(F.axis, THREE.MathUtils.clamp(F.ang * S[F.grp], 0, 0.55)));
+          F.b.quaternion.copy(r.q).multiply(_mcQ.setFromAxisAngle(F.axis, THREE.MathUtils.clamp(F.ang * S[F.grp], 0, 0.95)));
         }
       }
     }
@@ -24388,7 +24390,11 @@
         const c = controllers.find((cc) => cc.userData.inputSource?.handedness === (sd === 'R' ? 'right' : 'left'));
         const bs = c && c.userData.inputSource && c.userData.inputSource.gamepad && c.userData.inputSource.gamepad.buttons, T = I.curlT[sd];
         const val = (b) => (b ? (b.value || (b.pressed ? 1 : 0)) : 0);
-        if (vr) { T.trig = val(bs && bs[0]); T.grip = val(bs && bs[1]); T.thumb = bs && bs[4] && bs[4].pressed ? 1 : 0; }
+        if (vr) {
+          T.trig = val(bs && bs[0]); T.grip = val(bs && bs[1]); T.thumb = bs && bs[4] && bs[4].pressed ? 1 : 0;
+          // (r115: Grip closes the whole hand: every finger and the thumb wrap round the handle)
+          if (T.grip > 0.05) { T.trig = Math.max(T.trig, T.grip); T.thumb = Math.max(T.thumb, T.grip); }
+        }
         else { const k = sd === 'R' && macheteInHand() ? 1 : 0; T.trig = T.grip = T.thumb = k; }
       }
       poseMonsterGlb(I, dt, _mmHead, vr ? _mmQ : null, monsterYaw + Math.PI, currentMap, grips);
@@ -24893,7 +24899,9 @@
       mMachete.visible = true;
     }
     function macheteDrop(vel) {
+      mMachete.updateMatrixWorld(true);
       scene.attach(mMachete);                                               // (keeps where it is in the world)
+      mMachete.visible = true;
       MCH.state = 'world'; MCH.landed = false; MCH.lostT = 0; MCH.map = currentMap;
       MCH.vel.copy(vel).clampLength(0, 7);
       MCH.spin.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
@@ -24916,7 +24924,7 @@
       if (h && h.tracked) { if (MCH.prevOk) hv.subVectors(h.last, MCH.prevHand).multiplyScalar(60); MCH.prevHand.copy(h.last); MCH.prevOk = true; } else MCH.prevOk = false;
       if (MCH.state === 'hand') {
         if (grip) MCH.everGripped = true;
-        if (vr && MCH.everGripped && !grip && h && h.tracked) {
+        if (vr && MCH.everGripped && !grip && c) {                           // (r115: the moment Grip lets go, tracked or not)
           macheteDrop(hv);
           if (c) pulse(c, 0.4, 40);
           // (r114: every time, and named for what's really in your hand)
@@ -24955,6 +24963,8 @@
       m.position.addScaledVector(MCH.vel, dt);
       m.rotation.x += MCH.spin.x * dt; m.rotation.y += MCH.spin.y * dt; m.rotation.z += MCH.spin.z * dt;
       let fl = 0; try { fl = groundY(currentMap, m.position.x, m.position.z) || 0; } catch (e) { }
+      try { if (DEVR.inRoom) fl = 0; } catch (e) { }                          // (r115: the dev test room's floor is at 0)
+      if (!isFinite(fl)) fl = 0;
       if (m.position.y < fl + 0.03) {
         m.position.y = fl + 0.03;
         _mcFwd.set(0, 0, -1).applyQuaternion(m.quaternion);
@@ -26753,7 +26763,7 @@
     {
       const baseSetVoice = setVoice;
       setVoice = async function (on, restoring) {
-        const r = await baseSetVoice(on);
+        const r = await baseSetVoice(on, restoring);                          // (r115: no banner when it comes back on at startup)
         if (!restoring) { try { localStorage.setItem(VOICE_KEY, voiceOn() ? 'on' : 'off'); } catch (e) { } }
         return r;
       };
@@ -30602,7 +30612,7 @@
     }
     function cullApply() {
       CULL.hid.length = 0; CULL.culled = 0;
-      if (!CULL.on || titleActive || currentMap === 'waiting') return;
+      if (!CULL.on || titleActive || currentMap === 'waiting' || (typeof DEVR !== 'undefined' && DEVR.inRoom)) return;   // (r115: never inside the dev test room)
       if (CULL.map !== currentMap) { if ((CULL.wait += 1) < 60) return; CULL.wait = 0; cullBuild(); }   // (about a second after you arrive)
       camera.getWorldPosition(_cuF); const px = _cuF.x, pz = _cuF.z;
       camera.getWorldDirection(_cuV);
@@ -31936,7 +31946,7 @@
     // =====================================================================
     const FH = { mat: null, geo: { L: null, R: null } };
     function fhMaterial() {
-      if (!FH.mat) FH.mat = new THREE.MeshStandardMaterial({ color: 0xc8a898, map: survivorSkinTexture(), roughness: 0.85, metalness: 0.0, flatShading: true });
+      if (!FH.mat) FH.mat = new THREE.MeshStandardMaterial({ color: 0x3e2b21, roughness: 0.85, metalness: 0.0, flatShading: true });   // (r115: one clean dark brown, no texture smeared over the facets)
       return FH.mat;
     }
     // the shape, in the controller's grip frame (fingers -Y, wrist +Y, thumb -Z, back of the hand +X for the right hand;
@@ -32049,7 +32059,12 @@
     // on a rig instance: a hand on each of its hand bones
     function fhAttach(inst, material) {
       if (!inst || !inst.bones || inst.fh || !survivorRig) return;
-      const u = Math.max(0.02, survivorRig.foreR || 0.06);
+      // (r115: a hand-sized hand: one unit is at most 2.7 cm in the world, so palm to fingertip is about 15 cm, however
+      // thick the model's wrist is; foreR is in the model's own units, so the size is worked out in the world and back)
+      const foreR = Math.max(0.02, survivorRig.foreR || 0.06);
+      let worldR = foreR;
+      try { worldR = foreR * SURVIVOR_GLB_HEIGHT / (survivorRig.height || 1) * SURVIVOR_GLB_FIT; } catch (e) { }
+      const u = foreR * (isFinite(worldR) && worldR > 0.027 ? 0.027 / worldR : 1);
       let mat = fhMaterial();
       const src = Array.isArray(material) ? material[0] : material;
       if (src && src.clippingPlanes && src.clippingPlanes.length) { mat = mat.clone(); mat.clippingPlanes = src.clippingPlanes; mat.clipShadows = false; }   // (a cut half: the hands are cut with it)
@@ -32099,7 +32114,6 @@
       setupSurvivorGLB = function (model) {
         const out = baseSetupFh(model);
         try {
-          if (FH.mat) { const old = FH.mat.map; FH.mat.map = survivorSkinTexture(); FH.mat.needsUpdate = true; if (old) old.dispose(); }
           const inst = survivorRig && survivorRig.local;
           if (inst && inst.fh) for (const H of Object.values(inst.fh)) H.mesh.layers.mask = (1 << SURVIVOR_ARMS_LAYER) | (1 << SURVIVOR_BODY_LAYER);
         } catch (e) { console.warn('[Hands] setup', e); }
@@ -32450,7 +32464,10 @@
         _view.subVectors(_rp, _cp);
         if (_view.dot(_n) > 0) return;                                       // (seen from behind)
         // facing away from it: keep the last picture (nothing of the mirror is in view anyway)
-        _fw.set(0, 0, -1).applyQuaternion(camera_.getWorldQuaternion(_q4)); if (_fw.dot(_n) > 0.35 && E.ok) return;
+        // (r115: read straight from the eye's matrixWorld: asking an XR eye camera for its world quaternion recomputes
+        // its matrixWorld without the rig, which pointed the reflection out of the room and turned the mirror black)
+        _rot.extractRotation(camera_.matrixWorld);
+        _fw.set(0, 0, -1).applyMatrix4(_rot).normalize(); if (_fw.dot(_n) > 0.35 && E.ok) return;
         // every 2nd frame (each eye on the same frames)
         if (E.ok && (frame & 1) === 1) return;
         const textureMatrix = E.tm, rt = E.rt;
@@ -32873,10 +32890,13 @@
     }
     // its body: the survivor rig (as other players see a survivor) once it's loaded, a plain stand-in monkey until then
     function dmyBody(d) {
-      if (d.body) { d.yawG.remove(d.body); d.body = null; d.inst = null; }
+      // (r115: the new body is built first and the old one only goes once it's made: a body that fails to build
+      // never leaves the dummy invisible, and it isn't tried again every frame)
+      const old = d.body;
       // standing at a player's height: its neck where a standing player's would be
       d.lift = Math.max(0, SPAWN_HEAD_HEIGHT - SURVIVOR_NECK_GAP - survivorNeckH - SURVIVOR_BODY_DROP);
-      if (survivorRig && survivorRig.local) {
+      let rigOk = false;
+      if (survivorRig && survivorRig.local && !d.rigFailed) try {
         const srcMat = survivorRig.local.mesh.material;
         const mat = Array.isArray(srcMat) ? srcMat.map((m) => Object.assign(m.clone(), { clippingPlanes: null })) : Object.assign(srcMat.clone(), { clippingPlanes: null });
         const inst = makeRigInstance(mat, false);
@@ -32890,9 +32910,12 @@
         model.position.set(-c.x, -box.min.y + d.lift, -c.z);
         inst.mesh.castShadow = false; inst.mesh.layers.set(0);
         for (const side of ['L', 'R']) try { solveRigArm(inst, side, null, 0, null, null); } catch (e) { }
+        if (old) d.yawG.remove(old);
         d.yawG.add(model); d.body = model; d.inst = inst;
         d.H = box.getSize(new THREE.Vector3()).y;
-      } else {
+        rigOk = true;
+      } catch (e) { d.rigFailed = true; console.warn('[DevRoom] dummy body', e); }
+      if (!rigOk && !old) {
         const fur = new THREE.MeshStandardMaterial({ color: 0xa8642c, roughness: 0.9 }), skin = new THREE.MeshStandardMaterial({ color: 0x4e3f3f, roughness: 0.8 });
         const g = new THREE.Group();
         const t = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.25, 6, 14), fur); t.position.y = d.lift + 0.32; g.add(t);
@@ -32906,7 +32929,8 @@
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, Math.max(0.05, d.lift + 0.2), 10), new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.45, metalness: 0.6 }));
       post.position.y = Math.max(0.05, d.lift + 0.2) / 2; d.tilt.add(post); d.stand = post;
       d.bar.spr.position.y = d.lift + d.H + 0.16;
-      d.body.traverse((o) => { if (o.isMesh) { o.userData.kcSkip = true; o.castShadow = false; } });
+      d.body.traverse((o) => { if (o.isMesh) { o.userData.kcSkip = true; o.castShadow = false; o.frustumCulled = false; } });   // (r115: never culled)
+      d.base.traverse((o) => { if (o.isMesh || o.isSprite) o.frustumCulled = false; });
     }
     function dmyBuild() {
       if (DMY.built || !DEVR.built) return;
@@ -33025,7 +33049,7 @@
     function updateDummies(dt) {
       if (!DEVR.built || !DMY.list.length) return;
       // the real survivor body as soon as survivor.glb is in
-      for (const d of DMY.list) if (!d.inst && survivorRig && survivorRig.local) { try { dmyBody(d); } catch (e) { } }
+      for (const d of DMY.list) if (!d.inst && !d.rigFailed && survivorRig && survivorRig.local) { try { dmyBody(d); } catch (e) { } }
       if (!DEVR.inRoom) return;
       const h = Math.min(dt, 1 / 30), now = performance.now();
       for (const d of DMY.list) {
@@ -33141,6 +33165,227 @@
       };
     }
     window.__mskin = { set: setMonsterSkin, now: () => MONSTER_SKIN.v, knife: monKnifeNow, menuShot: () => { redrawPanel(menuPanel); return menuPanel.canvas.toDataURL('image/png'); } };
+
+    // =====================================================================
+    //  r115: FIRST PERSON AS THE SHAPE, AND THE DEV ROOM'S PARTICLES
+    //  - Your own copy of shape.glb is never drawn by your own eyes (every one of its meshes goes on the full-body
+    //    layer: the dev room mirror, the POV monitor and everyone else still see him) and its skeleton stays exactly in
+    //    its bind pose (no bone of your copy is turned), so nothing of it can stretch across your view.
+    //  - Instead your eyes see their own pair of arms, on your controllers: dark charcoal-blue coverall sleeves joined
+    //    by ball-and-socket joints (shoulder, elbow, wrist) and smooth pale hands whose fingers close round the handle
+    //    while you hold Grip (and while the knife is in your hand) and open when you let go.
+    //  - Inside the dev test room no wood chips are thrown up (the small orange cubes that hung about the floor).
+    // =====================================================================
+    const SFP = { built: false, root: null, arms: {}, on: false };
+    const SFP_SLEEVE = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.92, metalness: 0.0 });
+    const SFP_SEAM = new THREE.MeshStandardMaterial({ color: 0x1a1f27, roughness: 0.95, metalness: 0.0 });
+    const SFP_SKIN = new THREE.MeshStandardMaterial({ color: 0xe9ddd0, roughness: 0.55, metalness: 0.0 });
+    // the hand, in the controller's grip frame (as the monster's own hands: the handle runs along Z through the middle
+    // of the fist, -Z forward; the back of the hand faces +X, the wrist is at +Y, the fingers hang to -Y and curl round
+    // the Z axis towards -X; the left hand is the mirror image, through its holder's scale)
+    const SFP_FINGERS = [                                                   // z across the hand, length factor
+      { z: -0.029, k: 1.0, grp: 'trig' }, { z: -0.0098, k: 1.06, grp: 'trig' }, { z: 0.0098, k: 1.0, grp: 'grip' }, { z: 0.028, k: 0.84, grp: 'grip' },
+    ];
+    const SFP_SEG = [0.037, 0.025, 0.021], SFP_RAD = [0.0098, 0.0089, 0.008];
+    const SFP_OPEN = [0.18, 0.16, 0.1], SFP_SHUT = [1.0, 1.38, 1.22];
+    const SFP_KNUCKLE = new THREE.Vector3(0.029, -0.038, 0);
+    const SFP_THUMB0 = new THREE.Vector3(0.028, 0.006, -0.038);
+    const SFP_TH_OPEN = [new THREE.Vector3(-0.15, -0.55, -0.82).normalize(), new THREE.Vector3(-0.2, -0.75, -0.63).normalize()];
+    const SFP_TH_SHUT = [new THREE.Vector3(-0.62, 0.72, -0.3).normalize(), new THREE.Vector3(-0.95, -0.2, -0.1).normalize()];
+    const SFP_THLEN = [0.03, 0.025];
+    const _sfTubeGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true).translate(0, 0.5, 0);   // (a unit tube: radius 1, 0..1 up Y)
+    const _sfBall = new THREE.SphereGeometry(1, 14, 10);
+    function sfpSeg(parent, mat) { const m = new THREE.Mesh(_sfTubeGeo, mat); m.frustumCulled = false; m.castShadow = false; m.userData.kcSkip = true; m.raycast = () => { }; parent.add(m); return m; }
+    function sfpBall(parent, mat) { const m = new THREE.Mesh(_sfBall, mat); m.frustumCulled = false; m.castShadow = false; m.userData.kcSkip = true; m.raycast = () => { }; parent.add(m); return m; }
+    function sfpBuildHand() {
+      const holder = new THREE.Group(); holder.matrixAutoUpdate = false;
+      const H = { holder, fingers: [], thumb: [] };
+      // the palm: a smooth rounded pad on the back-of-hand side of the handle, and the wrist above it
+      const palm = sfpBall(holder, SFP_SKIN); palm.position.set(0.035, -0.004, 0); palm.scale.set(0.017, 0.046, 0.043);
+      const heel = sfpBall(holder, SFP_SKIN); heel.position.set(0.03, 0.03, 0.004); heel.scale.set(0.019, 0.025, 0.034);
+      const wrist = sfpSeg(holder, SFP_SKIN); H.wristSeg = wrist;
+      for (const F of SFP_FINGERS) H.fingers.push({ F, segs: SFP_SEG.map(() => sfpSeg(holder, SFP_SKIN)), knuckle: sfpBall(holder, SFP_SKIN) });
+      H.thumb = SFP_THLEN.map(() => sfpSeg(holder, SFP_SKIN)); H.thumbBall = sfpBall(holder, SFP_SKIN);
+      return H;
+    }
+    const _sfA = new THREE.Vector3(), _sfB = new THREE.Vector3(), _sfC = new THREE.Vector3(), _sfP = new THREE.Vector3(), _sfQ = new THREE.Quaternion();
+    // the fingers and the thumb for a curl (0 open .. 1 closed round the handle)
+    function sfpPoseHand(H, cTrig, cGrip, cThumb) {
+      for (const f of H.fingers) {
+        const c = f.F.grp === 'trig' ? cTrig : cGrip;
+        _sfA.set(SFP_KNUCKLE.x, SFP_KNUCKLE.y, f.F.z);
+        f.knuckle.position.copy(_sfA); f.knuckle.scale.setScalar(SFP_RAD[0] * 1.12);
+        let ang = 0;
+        for (let k = 0; k < 3; k++) {
+          ang += SFP_OPEN[k] + (SFP_SHUT[k] - SFP_OPEN[k]) * c;
+          const L = SFP_SEG[k] * f.F.k;
+          _sfB.set(-Math.sin(ang) * L, -Math.cos(ang) * L, 0).add(_sfA);
+          sfpTube(f.segs[k], _sfA, _sfB, SFP_RAD[k]);
+          _sfA.copy(_sfB);
+        }
+      }
+      _sfA.copy(SFP_THUMB0); H.thumbBall.position.copy(_sfA); H.thumbBall.scale.setScalar(0.0125);
+      for (let k = 0; k < 2; k++) {
+        _sfC.copy(SFP_TH_OPEN[k]).lerp(SFP_TH_SHUT[k], cThumb).normalize();
+        _sfB.copy(_sfA).addScaledVector(_sfC, SFP_THLEN[k]);
+        sfpTube(H.thumb[k], _sfA, _sfB, k ? 0.0092 : 0.0112);
+        _sfA.copy(_sfB);
+      }
+      sfpTube(H.wristSeg, _sfP.set(0.032, 0.02, 0.003), _sfC.set(0.032, 0.085, 0.004), 0.024);
+    }
+    // a rounded tube from a to b of radius r: an open cylinder with a ball at each end
+    function sfpTube(m, a, b, r) {
+      if (!m.userData.tube) {                                                // (first use: a cylinder and its two ball ends)
+        const e0 = new THREE.Mesh(_sfBall, m.material), e1 = new THREE.Mesh(_sfBall, m.material);
+        for (const e of [e0, e1]) { e.frustumCulled = false; e.castShadow = false; e.raycast = () => { }; m.parent.add(e); }
+        m.userData.tube = { e0, e1 };
+      }
+      _sfD.subVectors(b, a); const l = Math.max(1e-5, _sfD.length());
+      m.position.copy(a); m.quaternion.setFromUnitVectors(_sfY, _sfD.multiplyScalar(1 / l)); m.scale.set(r, l, r);
+      const T = m.userData.tube;
+      T.e0.position.copy(a); T.e0.scale.setScalar(r);
+      T.e1.position.copy(b); T.e1.scale.setScalar(r);
+    }
+    // ---------- the arms ----------
+    function sfpBuild() {
+      if (SFP.built) return;
+      SFP.built = true;
+      const root = new THREE.Group(); root.name = 'shapeFirstPersonArms'; root.visible = false; scene.add(root);
+      SFP.root = root;
+      for (const sd of ['L', 'R']) {
+        const g = new THREE.Group(); root.add(g);
+        const A = {
+          g,
+          shoulder: sfpBall(g, SFP_SLEEVE), socket: sfpBall(g, SFP_SEAM),
+          upper: new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).translate(0, 0.5, 0), SFP_SLEEVE),
+          elbow: sfpBall(g, SFP_SLEEVE), elbowRing: new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 6, 18), SFP_SEAM),
+          fore: new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).translate(0, 0.5, 0), SFP_SLEEVE),
+          wristBall: sfpBall(g, SFP_SEAM), cuff: new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 14), SFP_SEAM),
+          hand: sfpBuildHand(),
+        };
+        for (const m of [A.upper, A.elbowRing, A.fore, A.cuff]) { m.frustumCulled = false; m.castShadow = false; m.userData.kcSkip = true; m.raycast = () => { }; g.add(m); }
+        g.add(A.hand.holder);
+        SFP.arms[sd] = A;
+      }
+      // only your own eyes see them (the arms layer: never the mirror, the POV monitor or anyone else)
+      sfpPoseHand(SFP.arms.L.hand, 0, 0, 0); sfpPoseHand(SFP.arms.R.hand, 0, 0, 0);
+      root.traverse((o) => { o.layers.set(SURVIVOR_ARMS_LAYER); });
+    }
+    // are you THE SHAPE right now (Hallowcreek's monster, or the one you picked)?
+    function sfpActive() {
+      try {
+        return playerRole === 'monster' && !titleActive && !!shapeCopies.me && shapeCopies.me.root.visible && !!monMe && monMe.root.visible;
+      } catch (e) { return false; }
+    }
+    // your copy: on the full-body layer only (your eyes never draw it) and in its bind pose
+    function sfpHideCopy(S) {
+      if (!S || S.sfpHidden) return;
+      S.sfpHidden = true;
+      S.root.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) o.layers.set(SURVIVOR_BODY_LAYER); });
+      if (S.fp) S.fp.visible = false;
+    }
+    {
+      const baseFollowSfp = shapeFollow;
+      shapeFollow = function (S, I, mode, map) {
+        const r = baseFollowSfp(S, I, mode, map);
+        try {
+          if (S && S === shapeCopies.me) {
+            sfpHideCopy(S);
+            // (every bone of your copy straight back to its bind pose: nothing of it is ever turned)
+            for (const b of Object.values(S.byName)) if (b.userData.rest) b.quaternion.copy(b.userData.rest.q);
+            S.root.updateMatrixWorld(true);
+          }
+        } catch (e) { }
+        return r;
+      };
+    }
+    // ---------- posing them, every frame ----------
+    const _sfHead = new THREE.Vector3(), _sfFwd = new THREE.Vector3(), _sfRight = new THREE.Vector3(), _sfSh = new THREE.Vector3(), _sfW = new THREE.Vector3(),
+          _sfE = new THREE.Vector3(), _sfPole = new THREE.Vector3(), _sfX = new THREE.Vector3(), _sfM = new THREE.Matrix4(), _sfS = new THREE.Vector3(), _sfG = new THREE.Vector3(),
+          _sfQ2 = new THREE.Quaternion(), _sfT = new THREE.Vector3(), _sfU = new THREE.Vector3();
+    const _sfWristLocal = new THREE.Vector3(0.032, 0.09, 0.004);
+    function sfpLimb(m, a, b, r0) { _sfD.subVectors(b, a); const l = Math.max(1e-5, _sfD.length()); m.position.copy(a); m.quaternion.setFromUnitVectors(_sfY, _sfD.multiplyScalar(1 / l)); m.scale.set(r0, l, r0); }
+    function updateShapeFirstPerson() {
+      const on = sfpActive();
+      if (!on) { if (SFP.root) SFP.root.visible = false; SFP.on = false; return; }
+      sfpBuild();
+      SFP.root.visible = true; SFP.on = true;
+      // the head, and the frame of your body (its yaw only)
+      camera.getWorldPosition(_sfHead);
+      camera.getWorldQuaternion(_sfQ);
+      _sfFwd.set(0, 0, -1).applyQuaternion(_sfQ); _sfFwd.y = 0; if (_sfFwd.lengthSq() < 1e-6) _sfFwd.set(0, 0, -1); _sfFwd.normalize();
+      _sfRight.crossVectors(_sfFwd, _sfY).normalize();
+      for (const [sd, arm, k] of [['R', mArms[0], 1], ['L', mArms[1], -1]]) {
+        const A = SFP.arms[sd];
+        // the hand: exactly on your controller's grip (the monster's own hand frame, where the knife is held)
+        arm.hand.updateMatrixWorld(true);
+        _sfM.copy(arm.hand.matrixWorld);
+        _sfM.decompose(_sfG, _sfQ2, _sfS);
+        const s = Math.abs(_sfS.y) || 1;                                     // (the monster's size: the hand and arm scale with it)
+        try {
+          const C = monMe.bones[sd];
+          if (C && C.h && C.h.userData.restW && MON_GRIP[sd]) { monMe.root.updateMatrixWorld(true); C.h.localToWorld(_sfG.copy(MON_GRIP[sd].pos).sub(C.h.userData.restW)); }
+        } catch (e) { }
+        _sfM.compose(_sfG, _sfQ2, _sfS);
+        A.hand.holder.matrix.copy(_sfM); A.hand.holder.matrixWorldNeedsUpdate = true;
+        // the fingers: Grip closes the whole hand; the knife in your hand keeps that hand closed round it
+        let ct = 0, cg = 0, cb = 0;
+        try { const S = monMe.curlS[sd]; ct = S.trig; cg = S.grip; cb = S.thumb; } catch (e) { }
+        if (sd === 'R' && MCH.state === 'hand') ct = cg = cb = 1;
+        if (cg > 0.05) { ct = Math.max(ct, cg); cb = Math.max(cb, cg); }
+        sfpPoseHand(A.hand, ct, cg, cb);
+        // the wrist (the top of the hand), the shoulder (beside and below your head), the elbow (down and out)
+        _sfW.copy(_sfWristLocal).applyMatrix4(_sfM);
+        _sfSh.copy(_sfHead).addScaledVector(_sfY, -0.24 * s).addScaledVector(_sfRight, k * 0.2 * s).addScaledVector(_sfFwd, -0.04 * s);
+        const LU = 0.3 * s, LF = 0.28 * s;
+        _sfT.subVectors(_sfW, _sfSh); let d = _sfT.length();
+        if (d > LU + LF - 1e-4) { _sfSh.copy(_sfW).addScaledVector(_sfT.normalize(), -(LU + LF - 1e-4)); _sfT.subVectors(_sfW, _sfSh); d = _sfT.length(); }   // (the shoulder follows a hand at full stretch)
+        _sfT.normalize();
+        const a = THREE.MathUtils.clamp((LU * LU + d * d - LF * LF) / (2 * LU * Math.max(d, 1e-4)), -1, 1);
+        _sfPole.set(0, -1, 0).addScaledVector(_sfRight, k * 0.7).addScaledVector(_sfFwd, -0.2);
+        _sfPole.addScaledVector(_sfT, -_sfPole.dot(_sfT)); if (_sfPole.lengthSq() < 1e-6) _sfPole.copy(_sfRight).multiplyScalar(k); _sfPole.normalize();
+        _sfE.copy(_sfSh).addScaledVector(_sfT, LU * a).addScaledVector(_sfPole, LU * Math.sqrt(Math.max(0, 1 - a * a)));
+        // the coverall: the shoulder ball in its socket, the sleeve, the elbow ball, the forearm sleeve, the wrist ball and cuff
+        A.shoulder.position.copy(_sfSh); A.shoulder.scale.setScalar(0.062 * s);
+        A.socket.position.copy(_sfSh).addScaledVector(_sfRight, k * 0.012 * s); A.socket.scale.setScalar(0.066 * s); A.socket.scale.x *= 0.6;
+        A.socket.quaternion.setFromUnitVectors(_sfX.set(1, 0, 0), _sfU.copy(_sfRight).multiplyScalar(k));
+        sfpLimb(A.upper, _sfSh, _sfE, 0.05 * s);
+        A.elbow.position.copy(_sfE); A.elbow.scale.setScalar(0.052 * s);
+        A.elbowRing.position.copy(_sfE); A.elbowRing.scale.setScalar(0.05 * s);
+        A.elbowRing.quaternion.setFromUnitVectors(_sfX.set(0, 0, 1), _sfU.subVectors(_sfW, _sfE).normalize());
+        sfpLimb(A.fore, _sfE, _sfW, 0.043 * s);
+        A.wristBall.position.copy(_sfW); A.wristBall.scale.setScalar(0.034 * s);
+        A.cuff.position.copy(_sfW).addScaledVector(_sfU, -0.012 * s); A.cuff.quaternion.setFromUnitVectors(_sfY, _sfU); A.cuff.scale.set(0.047 * s, 0.03 * s, 0.047 * s);
+      }
+      SFP.root.updateMatrixWorld(true);
+    }
+    // ---------- the dev test room: no wood chips (the small orange cubes) ----------
+    {
+      const baseChipsDev = spawnChips;
+      spawnChips = function (at, normal, swing, n, color) {
+        try { if (DEVR.inRoom) return; } catch (e) { }
+        return baseChipsDev(at, normal, swing, n, color);
+      };
+    }
+    {
+      const baseNetSfp = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetSfp(dt);
+        try { updateShapeFirstPerson(); } catch (e) { if (!updateShapeFirstPerson.warned) { updateShapeFirstPerson.warned = true; console.warn('[ShapeFP]', e); } }
+        try { if (DEVR.inRoom && chipMesh.visible) chipMesh.visible = false; else if (!DEVR.inRoom && !chipMesh.visible) chipMesh.visible = true; } catch (e) { }
+        // (in the dev test room no light casts a shadow, so its frame rate stays locked; they're given back on the way out)
+        try {
+          const inR = !!DEVR.inRoom;
+          if (inR !== SFP.roomShadowOff) {
+            SFP.roomShadowOff = inR;
+            if (inR) { SFP.shadowLights = []; scene.traverse((o) => { if (o.isLight && o.castShadow) { SFP.shadowLights.push(o); o.castShadow = false; } }); }
+            else if (SFP.shadowLights) { for (const o of SFP.shadowLights) o.castShadow = true; SFP.shadowLights = null; }
+          }
+        } catch (e) { }
+        return r;
+      };
+    }
+    window.__sfp = { SFP, active: sfpActive, update: updateShapeFirstPerson };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
