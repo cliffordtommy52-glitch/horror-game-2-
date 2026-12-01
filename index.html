@@ -6318,6 +6318,10 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'NEW', date: '01/12/26', title: 'DEV ROOM: TEST DUMMIES',
+        text: "Three survivor test dummies stand in the dev test room on posts, each with a 100 HP bar. Hit them with the machete or the butcher knife, punch them, or shotgun them: they bleed where they're hit, get knocked over their posts and wobble back. At 0 HP one topples to the floor, then washes clean and swings back up 3 seconds later; a hurt dummy left alone resets after 6 seconds." },
+      { tag: 'NEW', date: '01/12/26', title: 'DEV ROOM: ROLES & WEAPONS',
+        text: "The dev test room has a role switcher (SURVIVOR, MONSTER or THE SHAPE, right there in the room, mirror and all) and a weapon rack: the stun shotgun on its shelf (it reloads itself), and the machete and the butcher knife hanging ready to grab." },
       { tag: 'NEW', date: '01/12/26', title: 'PLAYER IDS',
         text: "Every player now has their own Player ID (like GP-8492-X7A1), made the first time you play and kept on this device. It's on the waiting-room computer's new PLAYER ID tab, and everyone in your room sees each other's. Developers get a DEV TEST ROOM there: a bright room with a full-body mirror." },
       { tag: 'NEW', date: '01/12/26', title: 'HAND.GLB HANDS',
@@ -32604,6 +32608,454 @@
       };
     }
     window.__dev = { DEVR, enter: devRoomEnter, leave: devRoomLeave, id: () => PLAYER_ID, isDev: () => isDeveloper(), pcShot: (tab) => { pcClick('tab:' + tab); return pcPanel.canvas.toDataURL('image/png'); } };
+
+    // =====================================================================
+    //  DEV TEST ROOM, PART 2 (r111): THE ROLE SWITCHER AND THE WEAPON RACK
+    //  - ROLE SWITCHER (a touch screen on the west wall): SURVIVOR / MONSTER / THE SHAPE. MONSTER is the monster.glb
+    //    monster with the machete; THE SHAPE is shape.glb with the butcher knife (the Hallowcreek monster, here in the
+    //    test room), so its body, arms, hands and knife can be checked in the mirror without going to Hallowcreek
+    //  - WEAPON RACK (on the east wall):
+    //      SHOTGUN: the real stun shotgun lying on the rack's shelf. As a survivor in VR: Grip to take it, Trigger to
+    //      fire (the shot, the recoil, the smoke, the shell count). Here it reloads itself a moment after each shot, and
+    //      goes back on the shelf by itself if you drop it
+    //      MACHETE / BUTCHER KNIFE: hanging on the rack. Grip one (or press its button) and it's in your hand: if
+    //      you're a survivor that makes you the MONSTER (machete) or THE SHAPE (knife)
+    //  (all of this only while you're in the dev test room; leaving it, THE SHAPE and the knife are the map's again)
+    // =====================================================================
+    const DEV2 = { shape: false, blade: 'machete', built: false, sg: null, props: [], gripPrev: [false, false], roleKey: '', reloadT: 0, lyingT: 0 };
+    function devShapeAvailable() { return !!(SHAPE.ready && MONG.ready); }
+    // what you are in the room: 'survivor' | 'monster' | 'shape'
+    function devRoleNow() { return playerRole !== 'monster' ? 'survivor' : DEV2.shape ? 'shape' : 'monster'; }
+    function devSetRole(kind) {
+      if (kind === 'survivor') { DEV2.shape = false; if (playerRole !== 'survivor') setRole('survivor'); }
+      else {
+        if (kind === 'shape' && !devShapeAvailable()) { showToast('THE SHAPE IS NOT READY', SHAPE.failed ? 'shape.glb could not be loaded' : 'shape.glb is still loading'); return false; }
+        if (playerRole !== 'monster') setRole('monster');
+        if (playerRole !== 'monster') return false;                          // (refused: someone else is the monster)
+        DEV2.shape = kind === 'shape';
+        DEV2.blade = kind === 'shape' ? 'knife' : 'machete';
+        try { if (typeof MCH !== 'undefined' && MCH.state !== 'hand') macheteToHand(); } catch (e) { }
+        showToast(kind === 'shape' ? 'YOU ARE THE SHAPE' : 'YOU ARE THE MONSTER', kind === 'shape' ? 'Dev room: the butcher knife in your hand' : 'Dev room: the machete in your hand');
+      }
+      devRedraw();
+      return true;
+    }
+    function devEquipBlade(kind) {
+      if (playerRole !== 'monster') { if (!devSetRole(kind === 'knife' ? 'shape' : 'monster')) return; }
+      DEV2.blade = kind;
+      try { if (MCH.state !== 'hand') macheteToHand(); } catch (e) { }
+      try { gameAudio.scrape(1); } catch (e) { }
+      showToast(kind === 'knife' ? 'BUTCHER KNIFE' : 'MACHETE', 'In your hand. Swing it (Grip holds it, let go to drop it)');
+      devRedraw();
+    }
+    function devRedraw() { try { if (DEV2.rolePanel) redrawPanel(DEV2.rolePanel); if (DEV2.rackPanel) redrawPanel(DEV2.rackPanel); } catch (e) { } }
+    // ---------- the props on the rack: the machete and the butcher knife, as you'd hold them ----------
+    function devBladeProp(knife, length) {
+      const g = new THREE.Group();
+      if (knife) {
+        for (const [geo, mat] of [[jkKnifeGeo.handle, jkM.knifeWood], [jkKnifeGeo.metal, jkM.knifeRivet], [jkKnifeGeo.blade, jkM.knifeSteel], [jkKnifeGeo.edge, jkM.knifeEdge]]) g.add(new THREE.Mesh(geo, mat));
+      } else {
+        // the machete's own meshes (not the knife skin it can wear), in its own frame
+        mMachete.updateMatrixWorld(true);
+        const inv = mMachete.matrixWorld.clone().invert(), skin = mMachete.userData.jkSickle && mMachete.userData.jkSickle.g;
+        mMachete.traverse((o) => {
+          if (!o.isMesh || o === mMachete) return;
+          for (let p = o; p && p !== mMachete; p = p.parent) if (p === skin) return;
+          const m = new THREE.Mesh(o.geometry, o.material);
+          m.matrixAutoUpdate = false; m.matrix.copy(inv).multiply(o.matrixWorld); g.add(m);
+        });
+      }
+      // scaled to its real length
+      const b = new THREE.Box3().setFromObject(g), s = b.getSize(new THREE.Vector3()), L = Math.max(s.x, s.y, s.z, 1e-4);
+      g.scale.setScalar(length / L);
+      g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.userData.kcSkip = true; } });
+      return g;
+    }
+    // ---------- building it (with the room, the first time) ----------
+    function devRoom2Build() {
+      if (DEV2.built || !DEVR.built) return;
+      DEV2.built = true;
+      const R = DEVR, g = R.group;
+      const steel = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.45, metalness: 0.6 });
+      const board = new THREE.MeshStandardMaterial({ color: 0x6b5238, map: woodTex, roughness: 0.75 });
+      const box = (mat, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+      // ---- the role switcher (west wall, under the sign) ----
+      const roles = [['survivor', 'SURVIVOR'], ['monster', 'MONSTER'], ['shape', 'THE SHAPE']];
+      const rolePanel = makePanel(1.5, 0.75, 900, 450, (c, p) => {
+        const W = p.cw, H = p.ch, now = devRoleNow();
+        c.fillStyle = '#12161c'; c.fillRect(0, 0, W, H);
+        c.strokeStyle = 'rgba(160,200,255,0.6)'; c.lineWidth = 4; c.strokeRect(6, 6, W - 12, H - 12);
+        c.fillStyle = '#cfe2ff'; c.font = `bold 40px ${UI_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('ROLE', W / 2, 52); c.textAlign = 'left';
+        roles.forEach(([id, label], k) => {
+          const bw = (W - 80 - 2 * 20) / 3, x = 40 + k * (bw + 20);
+          drawButton(c, x, 100, bw, 150, label, { on: now === id, hover: uiButton(p, 'role:' + id, x, 100, bw, 150), size: 34 });
+        });
+        c.fillStyle = 'rgba(207,226,255,0.75)'; c.font = `24px ${UI_FONT}`; c.textAlign = 'center';
+        c.fillText(now === 'shape' ? 'THE SHAPE (shape.glb) with the butcher knife' : now === 'monster' ? 'The monster (monster.glb) with the machete' : 'A survivor (survivor.glb, hand.glb hands)', W / 2, 300);
+        c.fillStyle = 'rgba(207,226,255,0.5)'; c.font = `21px ${UI_FONT}`;
+        c.fillText('Point and pull the Trigger (or click). Check yourself in the mirror.', W / 2, 350);
+        if (!devShapeAvailable()) c.fillText(SHAPE.failed ? '(shape.glb could not be loaded)' : '(shape.glb still loading)', W / 2, 395);
+        c.textAlign = 'left';
+      }, (id) => { if (id && id.startsWith('role:')) { devSetRole(id.slice(5)); try { waitingClick(false); } catch (e) { } } }, { opaque: true });
+      rolePanel.mesh.position.set(R.x - R.w / 2 + 0.006, 1.35, R.z - 0.6); rolePanel.mesh.rotation.y = Math.PI / 2; g.add(rolePanel.mesh);
+      DEV2.rolePanel = rolePanel;
+      // ---- the weapon rack (east wall) ----
+      const RX = R.x + R.w / 2, RZ = R.z - 0.4;                              // (the wall's inner face, the rack's middle)
+      box(board, RX - 0.03, 1.15, RZ, 0.04, 1.3, 2.2);                          // the backboard
+      for (const [y, h] of [[1.81, 0.04], [0.49, 0.04]]) box(steel, RX - 0.05, y, RZ, 0.06, h, 2.3);
+      // the shotgun's shelf (it lies on it, on its side), and its stun-gun pair
+      box(steel, RX - 0.15, 0.97, RZ - 0.55, 0.24, 0.03, 0.95);
+      for (const dz of [-0.4, 0.4]) box(steel, RX - 0.08, 0.92, RZ - 0.55 + dz, 0.12, 0.08, 0.03);
+      GUN_SPOTS.waiting = [{ x: RX - 0.16, y: 0.985, z: RZ - 0.55, yaw: Math.PI / 2, label: 'the dev test room rack' }];
+      {
+        const gun = makeShotgun(); scene.add(gun.group);
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x40c8ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+        glow.scale.set(0.55, 0.55, 1); scene.add(glow);
+        const sg = { map: 'waiting', rack: glow, glow, gun, restPos: new THREE.Vector3(), restQuat: new THREE.Quaternion(), spot: null, held: -1, shells: 1, onRack: true, vel: new THREE.Vector3(), kick: 0, flashT: 0,
+          emptyNoteT: 0, lastHand: new THREE.Vector3(), handVel: new THREE.Vector3(), told: false, dev: true };
+        hideStunGun(sg); drawShells(sg); putOnRack(sg);
+        stunGuns.push(sg);
+        DEV2.sg = sg;
+      }
+      // the machete and the knife, each on two pegs, hanging edge down
+      const hang = (knife, z) => {
+        const prop = devBladeProp(knife, knife ? 0.42 : 0.62);
+        const holder = new THREE.Group(); holder.add(prop);
+        holder.position.set(RX - 0.1, 1.42, z + (knife ? 0.16 : 0.24));   // (flat along the wall, the point towards the room's north, the edge down)
+        g.add(holder);
+        for (const dz of [-0.12, 0.12]) box(steel, RX - 0.07, 1.47, z + dz, 0.08, 0.02, 0.02);
+        DEV2.props.push({ kind: knife ? 'knife' : 'machete', holder, prop });
+      };
+      hang(false, RZ - 0.45); hang(true, RZ + 0.45);
+      // the rack's screen (above the blades): which weapon is out, and the buttons
+      const rackPanel = makePanel(1.6, 0.42, 960, 252, (c, p) => {
+        const W = p.cw, H = p.ch;
+        c.fillStyle = '#12161c'; c.fillRect(0, 0, W, H);
+        c.strokeStyle = 'rgba(160,200,255,0.6)'; c.lineWidth = 4; c.strokeRect(6, 6, W - 12, H - 12);
+        c.fillStyle = '#cfe2ff'; c.font = `bold 34px ${UI_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('WEAPON RACK', W / 2, 40); c.textAlign = 'left';
+        const mon = playerRole === 'monster', sg = DEV2.sg;
+        drawButton(c, 30, 80, 280, 110, sg && sg.held >= 0 ? 'SHOTGUN: HELD' : 'SHOTGUN', { on: !!(sg && sg.held >= 0), hover: false, size: 26 });
+        drawButton(c, 340, 80, 280, 110, 'MACHETE', { on: mon && DEV2.blade === 'machete', hover: uiButton(p, 'blade:machete', 340, 80, 280, 110), size: 30 });
+        drawButton(c, 650, 80, 280, 110, 'BUTCHER KNIFE', { on: mon && DEV2.blade === 'knife', hover: uiButton(p, 'blade:knife', 650, 80, 280, 110), size: 28 });
+        c.fillStyle = 'rgba(207,226,255,0.6)'; c.font = `20px ${UI_FONT}`; c.textAlign = 'center';
+        c.fillText(mon ? 'Grip a blade on the rack (or press its button) to hold it' : 'Survivor: Grip the shotgun on the shelf, Trigger to fire', W / 2, 222); c.textAlign = 'left';
+      }, (id) => { if (id && id.startsWith('blade:')) { devEquipBlade(id.slice(6)); try { waitingClick(false); } catch (e) { } } }, { opaque: true });
+      rackPanel.mesh.position.set(RX - 0.056, 2.05, RZ); rackPanel.mesh.rotation.y = -Math.PI / 2; g.add(rackPanel.mesh);
+      DEV2.rackPanel = rackPanel;
+      // labels on the floor in front of each
+      redrawPanel(rolePanel); redrawPanel(rackPanel);
+      // (the rack's pieces are solid only for the shotgun shelf: hands go through the board)
+    }
+    {
+      const baseBuild2 = devRoomBuild;
+      devRoomBuild = function () { const out = baseBuild2(); try { devRoom2Build(); } catch (e) { console.warn('[DevRoom] part 2', e); } return out; };
+    }
+    // ---------- every frame, while you're in the room ----------
+    const _d2H = new THREE.Vector3(), _d2P = new THREE.Vector3();
+    function updateDevRoom2(dt) {
+      const inRoom = DEVR.inRoom;
+      if (!inRoom) { if (DEV2.shape || DEV2.blade !== 'machete') { DEV2.shape = false; DEV2.blade = 'machete'; } return; }
+      if (playerRole !== 'monster' && DEV2.shape) DEV2.shape = false;
+      // THE SHAPE in the test room: shape.glb over your monster, as on Hallowcreek (after the map's own check has run)
+      if (devShapeAvailable() && monMe) {
+        const on = DEV2.shape && playerRole === 'monster' && monMe.root.visible;
+        if (on) {
+          glbHide(monMe, true);
+          if (!shapeCopies.me) { shapeCopies.me = shapeInstance(true); monMe.shapeTwin = shapeCopies.me; }
+          shapeCopies.me.root.visible = true;
+          shapeFollow(shapeCopies.me, monMe, 'eyes', currentMap);
+        }
+      }
+      // the blade's look: the butcher knife skin (THE SHAPE's knife), or the plain machete
+      try { jkSickleSet(mMachete, playerRole === 'monster' && DEV2.blade === 'knife'); } catch (e) { }
+      // the shotgun: reloads itself, and goes back on the shelf when it's been dropped a while
+      const sg = DEV2.sg;
+      if (sg) {
+        if (sg.shells <= 0 && sg.held < 0 && (DEV2.reloadT += dt) > 1.2) { DEV2.reloadT = 0; sg.shells = 1; drawShells(sg); putOnRack(sg); try { gunAudio.rack(); } catch (e) { } }
+        else if (sg.shells <= 0 && sg.held >= 0 && (DEV2.reloadT += dt) > 1.6) { DEV2.reloadT = 0; sg.shells = 1; drawShells(sg); try { gunAudio.rack(); } catch (e) { } }
+        if (sg.shells > 0) DEV2.reloadT = 0;
+        if (sg.held < 0 && !sg.onRack) { if ((DEV2.lyingT += dt) > 4) { DEV2.lyingT = 0; putOnRack(sg); } } else DEV2.lyingT = 0;
+      }
+      // grabbing a blade off the rack (VR: Grip near it)
+      const vr = renderer.xr.isPresenting;
+      for (let i = 0; i < controllers.length; i++) {
+        const c = controllers[i], h = hands[i];
+        const grip = vr && !!btn(c, 1), edge = grip && !DEV2.gripPrev[i];
+        DEV2.gripPrev[i] = grip;
+        if (!edge || !h || !h.tracked) continue;
+        if (sg && sg.held === i) continue;
+        for (const P of DEV2.props) {
+          P.prop.getWorldPosition(_d2P);
+          if (h.last.distanceTo(_d2P) < 0.3) { pulse(c, 0.6, 60); devEquipBlade(P.kind); break; }
+        }
+      }
+      // the screens follow what you are and what you hold
+      const key = devRoleNow() + '|' + DEV2.blade + '|' + (sg ? sg.held : -2) + '|' + devShapeAvailable();
+      if (key !== DEV2.roleKey) { DEV2.roleKey = key; devRedraw(); }
+    }
+    {
+      const baseNetD2 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetD2(dt);
+        try { updateDevRoom2(dt); } catch (e) { if (!DEV2.warned) { DEV2.warned = true; console.warn('[DevRoom] part 2', e); } }
+        return r;
+      };
+    }
+    window.__dev2 = { DEV2, setRole: devSetRole, equip: devEquipBlade, role: () => playerRole };
+
+    // =====================================================================
+    //  DEV TEST ROOM, PART 3 (r112): TEST DUMMIES
+    //  - three survivor test dummies standing on posts in the room (the real survivor.glb body with its hands, or a
+    //    plain stand-in monkey until that's loaded), idling: a slow breath and a small sway of the head
+    //  - each has a 100 HP bar over its head (its name, a bar, the number)
+    //  - what hurts them (yours, locally, in the room): the MONSTER's machete / THE SHAPE's butcher knife swung through
+    //    them (the harder the swing the more it takes), a punch from your fist (a survivor's, or the monster's free
+    //    hand), and a shotgun blast. Each hit leaves its blood on the body and on the floor (the real gore system),
+    //    with the matching sound and a buzz in your controller
+    //  - knockback: each hit knocks the dummy over its post the way the blow went; it wobbles back upright on a spring.
+    //    At 0 HP it topples right over and lies on the floor, then after 3 s it's washed clean, refilled to 100 and
+    //    swings back up. Left alone for 6 s, a hurt dummy resets to full by itself.
+    // =====================================================================
+    const DMY = { list: [], built: false, prevTip: new THREE.Vector3(), tipOk: false, prevHand: [new THREE.Vector3(), new THREE.Vector3()], handOk: [false, false] };
+    const DMY_SPOTS = [[-2.8, 1.2], [2.8, 1.2], [-2.3, -2.7]];
+    const DMY_R = 0.17;                                                     // (the body's radius for hits)
+    function dmyBarDraw(d) {
+      const c = d.bar.canvas, g = c.getContext('2d'), W = c.width, H = c.height;
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = 'rgba(8,10,14,0.78)'; roundRect(g, 4, 4, W - 8, H - 8, 14); g.fill();
+      g.fillStyle = '#e6ecf4'; g.font = `bold 30px ${UI_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(d.name, W / 2, 30);
+      const x = 22, y = 54, w = W - 44, h = 30, k = Math.max(0, d.hp) / 100;
+      g.fillStyle = '#2a0c0c'; roundRect(g, x, y, w, h, 8); g.fill();
+      g.fillStyle = k > 0.5 ? '#3fd16a' : k > 0.25 ? '#ffc23a' : '#ff4a3a'; if (k > 0) { roundRect(g, x, y, Math.max(16, w * k), h, 8); g.fill(); }
+      g.fillStyle = '#ffffff'; g.font = `bold 24px ${UI_FONT}`; g.fillText(`${Math.max(0, Math.round(d.hp))} / 100 HP`, W / 2, y + h / 2 + 1);
+      d.bar.tex.needsUpdate = true;
+    }
+    // ---------- one dummy ----------
+    function dmyMake(k, x, z) {
+      const R = DEVR;
+      const base = new THREE.Group(); base.position.set(R.x + x, 0, R.z + z); DEVR.group.add(base);
+      const tilt = new THREE.Group(); base.add(tilt);
+      const yawG = new THREE.Group(); yawG.rotation.y = Math.atan2(x, z - 0.5); tilt.add(yawG);   // (facing the middle of the room)
+      // the post and the base plate it stands on
+      const steel = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.45, metalness: 0.6 });
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.04, 20), steel); plate.position.y = 0.02; base.add(plate);
+      const d = { k, name: `TEST DUMMY ${k + 1}`, base, tilt, yawG, body: null, inst: null, hp: 100, lean: new THREE.Vector2(), leanV: new THREE.Vector2(), state: 'up', downT: 0, lastHit: -1e9, cool: 0,
+                  H: SURVIVOR_GLB_HEIGHT * SURVIVOR_GLB_FIT, lift: 0, t: Math.random() * 10, stand: null };
+      // the HP bar over its head (stays upright, whatever the body does)
+      const cv = document.createElement('canvas'); cv.width = 320; cv.height = 100;
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
+      spr.scale.set(0.5, 0.156, 1); base.add(spr);
+      d.bar = { canvas: cv, tex, spr };
+      dmyBody(d);
+      dmyBarDraw(d);
+      return d;
+    }
+    // its body: the survivor rig (as other players see a survivor) once it's loaded, a plain stand-in monkey until then
+    function dmyBody(d) {
+      if (d.body) { d.yawG.remove(d.body); d.body = null; d.inst = null; }
+      // standing at a player's height: its neck where a standing player's would be
+      d.lift = Math.max(0, SPAWN_HEAD_HEIGHT - SURVIVOR_NECK_GAP - survivorNeckH - SURVIVOR_BODY_DROP);
+      if (survivorRig && survivorRig.local) {
+        const srcMat = survivorRig.local.mesh.material;
+        const mat = Array.isArray(srcMat) ? srcMat.map((m) => Object.assign(m.clone(), { clippingPlanes: null })) : Object.assign(srcMat.clone(), { clippingPlanes: null });
+        const inst = makeRigInstance(mat, false);
+        const model = new THREE.Group(); model.add(inst.mesh);
+        model.rotation.set(0, Math.PI, 0); model.updateMatrixWorld(true);
+        let box = new THREE.Box3().setFromObject(model);
+        const sy = box.getSize(new THREE.Vector3()).y || 1;
+        model.scale.setScalar(SURVIVOR_GLB_HEIGHT * SURVIVOR_GLB_FIT / sy); model.updateMatrixWorld(true);
+        box = new THREE.Box3().setFromObject(model);
+        const c = box.getCenter(new THREE.Vector3());
+        model.position.set(-c.x, -box.min.y + d.lift, -c.z);
+        inst.mesh.castShadow = false; inst.mesh.layers.set(0);
+        for (const side of ['L', 'R']) try { solveRigArm(inst, side, null, 0, null, null); } catch (e) { }
+        d.yawG.add(model); d.body = model; d.inst = inst;
+        d.H = box.getSize(new THREE.Vector3()).y;
+      } else {
+        const fur = new THREE.MeshStandardMaterial({ color: 0xa8642c, roughness: 0.9 }), skin = new THREE.MeshStandardMaterial({ color: 0x4e3f3f, roughness: 0.8 });
+        const g = new THREE.Group();
+        const t = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.25, 6, 14), fur); t.position.y = d.lift + 0.32; g.add(t);
+        const h = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), fur); h.position.y = d.lift + 0.62; g.add(h);
+        const n = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), skin); n.scale.set(0.8, 1.2, 1); n.position.set(0, d.lift + 0.6, 0.12); g.add(n);
+        for (const s of [-1, 1]) { const a = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.3, 4, 10), fur); a.position.set(s * 0.2, d.lift + 0.25, 0); a.rotation.z = s * 0.15; g.add(a); }
+        d.yawG.add(g); d.body = g; d.inst = null; d.H = 0.75;
+      }
+      // the post from the plate up into the body
+      if (d.stand) d.tilt.remove(d.stand);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, Math.max(0.05, d.lift + 0.2), 10), new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.45, metalness: 0.6 }));
+      post.position.y = Math.max(0.05, d.lift + 0.2) / 2; d.tilt.add(post); d.stand = post;
+      d.bar.spr.position.y = d.lift + d.H + 0.16;
+      d.body.traverse((o) => { if (o.isMesh) { o.userData.kcSkip = true; o.castShadow = false; } });
+    }
+    function dmyBuild() {
+      if (DMY.built || !DEVR.built) return;
+      DMY.built = true;
+      DMY_SPOTS.forEach(([x, z], k) => DMY.list.push(dmyMake(k, x, z)));
+    }
+    {
+      const baseBuild3 = devRoomBuild;
+      devRoomBuild = function () { const out = baseBuild3(); try { dmyBuild(); } catch (e) { console.warn('[Dummy] build', e); } return out; };
+    }
+    // ---------- where its body is now (a capsule from the hips to the top of the head, leaning as it leans) ----------
+    const _dmA = new THREE.Vector3(), _dmB = new THREE.Vector3(), _dmC = new THREE.Vector3(), _dmD = new THREE.Vector3(), _dmQ = new THREE.Quaternion();
+    function dmySegment(d, a, b) {
+      d.tilt.updateMatrixWorld(true);
+      a.set(0, d.lift + d.H * 0.18, 0).applyMatrix4(d.tilt.matrixWorld);
+      b.set(0, d.lift + d.H * 0.95, 0).applyMatrix4(d.tilt.matrixWorld);
+    }
+    function dmyDist(d, p, closest) {
+      dmySegment(d, _dmA, _dmB);
+      _dmC.subVectors(_dmB, _dmA); const L2 = _dmC.lengthSq() || 1;
+      const t = Math.min(1, Math.max(0, _dmD.subVectors(p, _dmA).dot(_dmC) / L2));
+      closest.copy(_dmA).addScaledVector(_dmC, t);
+      return closest.distanceTo(p);
+    }
+    // ---------- a hit ----------
+    const _dmP = new THREE.Vector3(), _dmCam = new THREE.Vector3();
+    function dmyHit(d, at, dir, dmg, push, kind) {
+      if (d.state !== 'up' || d.cool > 0) return false;
+      d.cool = kind === 'gun' ? 0.2 : 0.3;
+      d.hp = Math.max(0, d.hp - dmg); d.lastHit = performance.now();
+      // knocked over its post the way the blow went
+      _dmD.set(dir.x, 0, dir.z); if (_dmD.lengthSq() < 1e-6) _dmD.set(Math.random() - 0.5, 0, Math.random() - 0.5); _dmD.normalize();
+      d.leanV.x += _dmD.x * push; d.leanV.y += _dmD.z * push;
+      // the blood: on its body where it was hit, and on the floor
+      try {
+        if (d.inst) gvWound([gvSurvivorSet(d.inst)].filter(Boolean), at, kind === 'gun' ? 0.11 : kind === 'punch' ? 0.035 : 0.05, _dmD, kind === 'gun' ? 2.2 : kind === 'punch' ? 0.5 : 1);
+        else { gvSpray(at, _dmD, kind === 'punch' ? 10 : 40, 1); gvFloorHit(at, _dmD, kind === 'punch' ? 0.5 : 1); }
+      } catch (e) { }
+      try {
+        camera.getWorldPosition(_dmCam); const dist = _dmCam.distanceTo(at);
+        if (kind === 'punch') { gameAudio.thud(dist); gameAudio.squelch(dist, 0.4); }
+        else { kcAudio.crunch(dist, kind === 'gun' ? 1.2 : 0.8); gameAudio.squelch(dist, 1.2); }
+      } catch (e) { }
+      if (d.hp <= 0) { d.state = 'down'; d.downT = 0; d.fallDir = new THREE.Vector2(_dmD.x, _dmD.z); try { showToast(`${d.name} DOWN`, 'It resets in 3 seconds'); } catch (e) { } }
+      dmyBarDraw(d);
+      return true;
+    }
+    // ---------- what you hit them with ----------
+    function updateDummyHits(dt) {
+      const vr = renderer.xr.isPresenting;
+      if (!vr || !DEVR.inRoom || !DMY.list.length || dt <= 0) { DMY.tipOk = false; DMY.handOk[0] = DMY.handOk[1] = false; return; }
+      // the monster's blade (the machete, or THE SHAPE's butcher knife): its tip and the middle of its edge
+      const armed = playerRole === 'monster' && mMachete && mMachete.visible && (typeof MCH === 'undefined' || MCH.state === 'hand');
+      if (armed) {
+        mMachete.updateWorldMatrix(true, false);
+        mMachete.localToWorld(_dmA.set(0, 0, MACHETE_BLADE.z1));
+        const sp = DMY.tipOk ? _dmA.distanceTo(DMY.prevTip) / dt : 0;
+        _dmB.subVectors(_dmA, DMY.prevTip);
+        DMY.prevTip.copy(_dmA); DMY.tipOk = true;
+        if (sp > 1.8) {
+          const tip = _dmA.clone(), dir = _dmB.clone();
+          mMachete.localToWorld(_dmC.set(0, 0, (MACHETE_BLADE.z0 + MACHETE_BLADE.z1) / 2)); const mid = _dmC.clone();
+          for (const d of DMY.list) {
+            const hitP = new THREE.Vector3();
+            if (dmyDist(d, tip, hitP) < DMY_R + 0.04 || dmyDist(d, mid, hitP) < DMY_R + 0.04) {
+              const knife = DEV2.blade === 'knife', dmg = Math.min(45, Math.round((18 + sp * 6) * (knife ? 0.9 : 1)));
+              if (dmyHit(d, hitP.lerp(tip, 0.5), dir, dmg, 2.5 + sp * 0.5, 'blade')) { const i = rightHandIndex(); pulse(controllers[i], 0.9, 90); try { sv3HitStop(45); } catch (e) { } }
+            }
+          }
+        }
+      } else DMY.tipOk = false;
+      // punches: a survivor's fists, or the monster's free hand
+      for (let i = 0; i < hands.length; i++) {
+        const h = hands[i]; if (!h || !h.tracked) { DMY.handOk[i] = false; continue; }
+        const sp = DMY.handOk[i] ? h.last.distanceTo(DMY.prevHand[i]) / dt : 0;
+        const dir = _dmD.subVectors(h.last, DMY.prevHand[i]).clone();
+        DMY.prevHand[i].copy(h.last); DMY.handOk[i] = true;
+        if (sp < 2.2) continue;
+        if (armed && i === rightHandIndex()) continue;                       // (that hand swings the blade)
+        if (DEV2.sg && DEV2.sg.held === i) continue;                         // (that one holds the shotgun)
+        for (const d of DMY.list) {
+          const hitP = new THREE.Vector3();
+          if (dmyDist(d, h.last, hitP) < DMY_R + 0.05 && dmyHit(d, hitP, dir, Math.min(15, Math.round(5 + sp * 2)), 1.5 + sp * 0.4, 'punch')) pulse(controllers[i], 0.7, 60);
+        }
+      }
+    }
+    // a shotgun blast through them
+    {
+      const baseFireDmy = fireStunGun;
+      fireStunGun = function (sg, i) {
+        const loaded = sg && sg.shells > 0;
+        const out = baseFireDmy(sg, i);
+        try {
+          if (loaded && DEVR.inRoom && DMY.list.length) {
+            sg.gun.group.updateMatrixWorld(true);
+            const M = new THREE.Vector3(0, 0.04, -0.58).applyMatrix4(sg.gun.group.matrixWorld);
+            const D = new THREE.Vector3(0, 0, -1).applyQuaternion(sg.gun.group.getWorldQuaternion(new THREE.Quaternion())).normalize();
+            for (const d of DMY.list) {
+              // the closest the shot's line comes to the body
+              dmySegment(d, _dmA, _dmB);
+              let best = null, bd = 1e9;
+              for (let k = 0; k <= 8; k++) {
+                const p = _dmA.clone().lerp(_dmB, k / 8), v = p.clone().sub(M), along = v.dot(D);
+                if (along < 0 || along > 14) continue;
+                const miss = v.addScaledVector(D, -along).length();
+                if (miss < bd) { bd = miss; best = M.clone().addScaledVector(D, along); }
+              }
+              if (best && bd < DMY_R + 0.06 + 0.03 * best.distanceTo(M)) dmyHit(d, best, D, 60, 6, 'gun');
+            }
+          }
+        } catch (e) { console.warn('[Dummy] shotgun', e); }
+        return out;
+      };
+    }
+    // ---------- every frame: the springy lean, falling, lying there, getting back up, the idle ----------
+    function updateDummies(dt) {
+      if (!DEVR.built || !DMY.list.length) return;
+      // the real survivor body as soon as survivor.glb is in
+      for (const d of DMY.list) if (!d.inst && survivorRig && survivorRig.local) { try { dmyBody(d); } catch (e) { } }
+      if (!DEVR.inRoom) return;
+      const h = Math.min(dt, 1 / 30), now = performance.now();
+      for (const d of DMY.list) {
+        d.t += h; d.cool = Math.max(0, d.cool - h);
+        if (d.state === 'up') {
+          // a stiff spring on its post: knocked over and wobbling back
+          d.leanV.x += (-60 * d.lean.x - 5 * d.leanV.x) * h; d.leanV.y += (-60 * d.lean.y - 5 * d.leanV.y) * h;
+          d.lean.x += d.leanV.x * h; d.lean.y += d.leanV.y * h;
+          const L = d.lean.length(); if (L > 0.9) { d.lean.multiplyScalar(0.9 / L); d.leanV.multiplyScalar(0.5); }
+          // left alone for a while: back to full
+          if (d.hp < 100 && now - d.lastHit > 6000) dmyReset(d);
+        } else if (d.state === 'down') {
+          // over it goes, a bump on the floor, and it lies there
+          d.downT += h;
+          const tgt = 1.45, cur = d.lean.length();
+          const nl = Math.min(tgt, cur + (0.6 + d.downT * 6) * h * 2.2);
+          const dir = d.fallDir.lengthSq() > 1e-6 ? d.fallDir.clone().normalize() : new THREE.Vector2(1, 0);
+          d.lean.copy(dir.multiplyScalar(nl)); d.leanV.set(0, 0);
+          if (nl >= tgt && !d.thudded) { d.thudded = true; try { camera.getWorldPosition(_dmCam); gameAudio.thud(_dmCam.distanceTo(d.base.position)); } catch (e) { } }
+          if (d.downT > 3) { d.state = 'rising'; d.downT = 0; dmyReset(d, true); }
+        } else if (d.state === 'rising') {
+          // swinging back up onto its post
+          d.downT += h;
+          d.lean.multiplyScalar(Math.max(0, 1 - h * 3.2));
+          if (d.lean.length() < 0.05 || d.downT > 2) { d.state = 'up'; d.thudded = false; d.lean.set(0, 0); d.leanV.set(0, 0); }
+        }
+        // the lean as a turn of the post about its foot
+        const L = d.lean.length();
+        if (L > 1e-5) { _dmA.set(d.lean.y / L, 0, -d.lean.x / L); d.tilt.quaternion.setFromAxisAngle(_dmA, L); } else d.tilt.quaternion.identity();
+        // idling: a slow breath and a small sway of the head
+        if (d.body) d.body.scale.y = (d.body.userData.sy0 || (d.body.userData.sy0 = d.body.scale.y)) * (1 + 0.012 * Math.sin(d.t * 1.7 + d.k));
+        if (d.inst && d.inst.bones && d.inst.bones.head) d.inst.bones.head.rotation.set(0.05 * Math.sin(d.t * 0.6 + d.k), 0.18 * Math.sin(d.t * 0.35 + d.k * 2), 0);
+      }
+    }
+    function dmyReset(d, fromDown) {
+      d.hp = 100; d.lastHit = -1e9;
+      try { if (d.inst) gvClearInst(d.inst.mesh); } catch (e) { }
+      if (!fromDown) { d.state = 'up'; }
+      dmyBarDraw(d);
+    }
+    {
+      const baseNetDmy = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetDmy(dt);
+        try { updateDummyHits(dt); updateDummies(dt); } catch (e) { if (!DMY.warned) { DMY.warned = true; console.warn('[Dummy]', e); } }
+        return r;
+      };
+    }
+    window.__dmy = { DMY, hit: (k, dmg) => { const d = DMY.list[k]; if (!d) return false; d.base.getWorldPosition(_dmP); _dmP.y += d.lift + d.H * 0.6; return dmyHit(d, _dmP, new THREE.Vector3(1, 0, 0), dmg, 3, 'blade'); } };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
