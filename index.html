@@ -213,6 +213,9 @@
     })();
     function isDeveloper() { return DEV_URL_OVERRIDE || DEV_PLAYER_IDS.map((s) => String(s).trim().toUpperCase()).includes(String(PLAYER_ID).trim().toUpperCase()); }
     console.info(`[PlayerID] ${PLAYER_ID}${isDeveloper() ? ' (developer: DEV TEST ROOM unlocked)' : ''}`);
+    // ---------- which monster you are when you pick MONSTER (r114): 'slasher' (monster.glb, the machete) or 'shape'
+    // (shape.glb, the kitchen knife); kept on this device. (Hallowcreek's monster is always THE SHAPE.)
+    const MONSTER_SKIN = { v: (() => { try { return localStorage.getItem('grimape_monster_skin') === 'shape' ? 'shape' : 'slasher'; } catch (e) { return 'slasher'; } })() };
     window.__appStarted = true; // imports succeeded
 
     // ---------- Locomotion settings (names match Player.cs) ----------
@@ -6320,6 +6323,8 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'FIX', date: '01/12/26', title: 'MONSTER PICK & DEV ROOM FIXES',
+        text: "Pick your monster in the menu: under MONSTER choose SUMMER CAMP SLASHER (machete) or THE SHAPE (kitchen knife). No more spikes across your view as the monster in the waiting room and the dev room, no added red eyes in the slasher's mask, the machete sits in his fist and drops when you let go of Grip, and the dev room's mirror is lighter on your headset. Without a hand.glb you just get the faceted hands, no error box." },
       { tag: 'NEW', date: '01/12/26', title: 'DEV ROOM: TEST DUMMIES',
         text: "Three survivor test dummies stand in the dev test room on posts, each with a 100 HP bar. Hit them with the machete or the butcher knife, punch them, or shotgun them: they bleed where they're hit, get knocked over their posts and wobble back. At 0 HP one topples to the floor, then washes clean and swings back up 3 seconds later; a hurt dummy left alone resets after 6 seconds." },
       { tag: 'NEW', date: '01/12/26', title: 'DEV ROOM: ROLES & WEAPONS',
@@ -11661,11 +11666,17 @@
         const w = (LW - 36 - 16 - 10) / 2, x = 36 + k * (w + 10), y = 322, h = 84;
         drawButton(g, x, y, w, h, label, { on: playerRole === id, hover: uiButton(p, 'role:' + id, x, y, w, h), size: 26 });
       });
+      // (r114) MONSTER picked: which monster, right under it
+      const sub = playerRole === 'monster', dy = sub ? 60 : 0, bh = sub ? 56 : 64;
+      if (sub) [['slasher', 'SUMMER CAMP SLASHER'], ['shape', 'THE SHAPE']].forEach(([id, label], k) => {
+        const w = (LW - 36 - 16 - 10) / 2, x = 36 + k * (w + 10), y = 414, h = 50;
+        drawButton(g, x, y, w, h, label, { on: MONSTER_SKIN.v === id, hover: uiButton(p, 'mskin:' + id, x, y, w, h), size: 17 });
+      });
       // voice chat (in a multiplayer room): your microphone on or off
-      drawButton(g, 36, 430, LW - 52, 64, `VOICE CHAT: ${voiceOn() ? 'ON' : 'OFF'}`, { on: voiceOn(), hover: uiButton(p, 'voice', 36, 430, LW - 52, 64), size: 22 });
-      if (inMap) drawButton(g, 36, 508, LW - 52, 64, 'BACK TO WAITING ROOM', { hover: uiButton(p, 'room', 36, 508, LW - 52, 64), size: 22 });
-      const cy = inMap ? 586 : 508;
-      drawButton(g, 36, cy, LW - 52, 70, 'CLOSE', { hover: uiButton(p, 'close', 36, cy, LW - 52, 70), size: 28 });
+      drawButton(g, 36, 430 + dy, LW - 52, bh, `VOICE CHAT: ${voiceOn() ? 'ON' : 'OFF'}`, { on: voiceOn(), hover: uiButton(p, 'voice', 36, 430 + dy, LW - 52, bh), size: 22 });
+      if (inMap) drawButton(g, 36, 508 + (sub ? 48 : 0), LW - 52, bh, 'BACK TO WAITING ROOM', { hover: uiButton(p, 'room', 36, 508 + (sub ? 48 : 0), LW - 52, bh), size: 22 });
+      const cy = (inMap ? 586 : 508) + (sub ? (inMap ? 36 : 48) : 0), ch = sub ? 56 : 70;
+      drawButton(g, 36, cy, LW - 52, ch, 'CLOSE', { hover: uiButton(p, 'close', 36, cy, LW - 52, ch), size: 28 });
       // sound: two volume sliders (also on the waiting room computer), saved on this device
       drawVolSlider(g, p, 36, 692, LW - 52, 'NOISES / SFX VOLUME', 'sfx');
       drawVolSlider(g, p, 36, 764, LW - 52, 'MUSIC VOLUME', 'music');
@@ -11691,6 +11702,7 @@
       if (id.startsWith('tab:')) menuTab = id.slice(4);
       else if (id.startsWith('turn:')) { turnMode = id.slice(5); snapReady = true; }
       else if (id.startsWith('role:')) setRole(id.slice(5));
+      else if (id.startsWith('mskin:')) setMonsterSkin(id.slice(6));
       else if (id.startsWith('vol:')) { volClick(id); return; }
       else if (id === 'voice') setVoice(!voiceOn());
       else if (id === 'room') { goTo('waiting'); setMenu(false); return; }
@@ -13465,6 +13477,7 @@
       povState.glow.material.opacity = live ? 0.2 : 0.07;
       if ((povState.hudT -= dt) <= 0) { povState.hudT = 0.5; drawPovHud(); }
       if (!live || currentMap !== 'waiting') return;               // the monitor only hangs in the waiting room
+      try { if (DEVR.inRoom) return; } catch (e) { }               // (r114: not while you're in the dev test room: nobody sees it from there)
       // the head cam: on the monster's head at eye level, looking the way the mask faces (+z of the head)
       src.head.updateWorldMatrix(true, false);
       src.head.getWorldPosition(monsterPovCamera.position);
@@ -21772,7 +21785,7 @@
     for (let k = 0; k < BLOOD_N; k++) bloodDrops.setMatrixAt(k, _bgZero);
     for (let k = 0; k < SPLAT_N; k++) bloodSplats.setMatrixAt(k, _bgZero);
     let bloodNext = 0, splatNext = 0, splatMap = new Array(SPLAT_N).fill(null);
-    const goreFloor = (x, z) => { try { return groundY(currentMap === 'waiting' ? 'camp' : currentMap, x, z); } catch (e) { return 0; } };
+    const goreFloor = (x, z) => { try { return currentMap === 'waiting' ? 0 : groundY(currentMap, x, z); } catch (e) { return 0; } };   // (r114: the waiting room's floor is y = 0)
     function bloodDrop(x, y, z, vx, vy, vz, s) {
       const d = bloodDropsArr[bloodNext]; bloodNext = (bloodNext + 1) % BLOOD_N;
       d.on = true; d.p.set(x, y, z); d.v.set(vx, vy, vz); d.s = s || 0.006 + Math.random() * 0.01;
@@ -24079,17 +24092,7 @@
         eye.position.set(MON_EYE.x - hw.x, MON_EYE.y - hw.y, MON_EYE.z - hw.z);  // the mask's eye holes (model units)
         bones.head.add(eye);
       }
-      // behind the mask's eye holes: the dark inside of the head and two glowing crimson eyes (never see-through)
-      if (bones.head) {
-        const inside = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 12), new THREE.MeshBasicMaterial({ color: 0x050303 }));
-        inside.position.set(0, -0.005, -0.145); eye.add(inside);
-        for (const sx of [-1, 1]) {
-          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff1a10, fog: false }));
-          orb.position.set(sx * 0.0865, 0, -0.035); eye.add(orb);
-          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff1808, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-          glow.scale.setScalar(0.095); glow.position.set(sx * 0.0865, 0, -0.01); eye.add(glow);
-        }
-      }
+      // (r114: no added eyes or dark sphere behind the mask: monster.glb shows only its own face)
       // your own copy: the whole body for everyone else's view (POV monitor, desktop), and a copy without the head,
       // hood and collar for your headset's eyes
       if (opts && opts.firstPerson && MONG.fpGeo) {
@@ -24429,10 +24432,10 @@
           if (cam === camera && monMe && monMe.root.visible) survivorHideBodyFromEyes(renderer.xr.isPresenting);   // (your eyes: the copy without the head)
           if (cam === monsterPovCamera) hidden = povState.src && povState.src.inst;
         }
-        const hb = hidden && hidden.bones.head;
+        const hb = hidden && hidden.bones.head, hs0 = hb ? hb.scale.clone() : null;   // (r114: its real size, restored after)
         if (hb) { hb.scale.setScalar(0.001); hb.updateMatrixWorld(true); }
         try { return baseRender2(sc, cam); }
-        finally { if (hb) { hb.scale.set(1, 1, 1); hb.updateMatrixWorld(true); } }
+        finally { if (hb) { hb.scale.copy(hs0); hb.updateMatrixWorld(true); } }
       };
     }
     // the POV monitor looks out through the model's eyes
@@ -24513,12 +24516,6 @@
       // the AI: with the cold moonlight rim, red eyes in the mask, and its machete in the right hand
       monAI = monInstance({ material: aiRimMaterial });
       monAI.keep = new Set();
-      if (monAI.eye) {
-        for (const sx of [-1, 1]) {
-          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2010, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-          glow.scale.setScalar(0.09); glow.position.set(sx * 0.055, 0, 0.02); monAI.eye.add(glow);
-        }
-      }
       if (aiMacheteClone) { aiMacheteClone.visible = true; monCarryMachete(monAI, aiMacheteClone, null); monAI.keep.add(aiMacheteClone); aiMacheteClone.traverse((o) => monAI.keep.add(o)); }
       // you
       monMe = monInstance({ firstPerson: true });
@@ -24888,6 +24885,7 @@
       const i = controllers.findIndex((c) => c.userData.inputSource?.handedness === 'right');
       return i >= 0 ? i : 1;
     }
+    function monBladeName() { try { return (typeof monKnifeNow === 'function' && monKnifeNow()) ? 'KITCHEN KNIFE' : 'MACHETE'; } catch (e) { return 'MACHETE'; } }
     function macheteToHand() {
       MCH.state = 'hand'; MCH.landed = false;
       if (monMe) monCarryMachete(monMe, mMachete, PLAYER_SCALE);
@@ -24921,7 +24919,8 @@
         if (vr && MCH.everGripped && !grip && h && h.tracked) {
           macheteDrop(hv);
           if (c) pulse(c, 0.4, 40);
-          if (!MCH.toldDrop) { MCH.toldDrop = true; showToast('MACHETE DROPPED', 'Hands free: grip an arm or head and PULL. Grip next to the machete to pick it up'); }
+          // (r114: every time, and named for what's really in your hand)
+          if (performance.now() - (MCH.toastT || 0) > 1500) { MCH.toastT = performance.now(); showToast(`${monBladeName()} DROPPED`, `Hands free: grip an arm or head and PULL. Grip next to the ${monBladeName().toLowerCase()} to pick it up`); }
         }
       } else {
         MCH.lostT += 1 / 60;
@@ -24935,6 +24934,7 @@
           if (_mcG.distanceTo(reach) < 0.45) {                               // picked back up (the grip closes round it)
             macheteToHand(); MCH.everGripped = true;
             if (c) pulse(c, 0.6, 60);
+            if (performance.now() - (MCH.toastT || 0) > 1500) { MCH.toastT = performance.now(); showToast(`${monBladeName()} IN HAND`, 'Keep holding Grip; let go to drop it'); }
             try { gameAudio.scrape(1); } catch (e) { }
             netSendState(true);
           }
@@ -24979,6 +24979,12 @@
         try {
           if (playerRole === 'monster' && MCH.state === 'hand' && monMe && monMe.root.visible && renderer.xr.isPresenting) {
             mArms[0].hand.getWorldPosition(_mcG); _mcQq.copy(monsterModel.quaternion).multiply(mArms[0].hand.quaternion);
+            // (r114) the handle right in the middle of the monster's own right fist (where you see his hand), the blade
+            // pointing the way your hand points
+            try {
+              const C = monMe.bones.R;
+              if (C && C.h && C.h.userData.restW && MON_GRIP.R) { monMe.root.updateMatrixWorld(true); C.h.localToWorld(_mcG.copy(MON_GRIP.R.pos).sub(C.h.userData.restW)); }
+            } catch (e) { }
             placeMacheteExactly(mMachete, _mcG, _mcQq, PLAYER_SCALE);
           }
         } catch (e) { }
@@ -29650,9 +29656,10 @@
           if (cam === camera && shapeCopies.me && shapeCopies.me.root.visible) survivorHideBodyFromEyes(renderer.xr.isPresenting);
           if (cam === monsterPovCamera && povState.src && povState.src.inst && povState.src.inst.shapeTwin && povState.src.inst.shapeTwin.root.visible) hb = povState.src.inst.shapeTwin.head;
         }
+        const hs0 = hb ? hb.scale.clone() : null;                           // (r114: its real size, restored after)
         if (hb) { hb.scale.setScalar(0.001); hb.updateMatrixWorld(true); }
         try { return baseRender3(sc, cam); }
-        finally { if (hb) { hb.scale.set(1, 1, 1); hb.updateMatrixWorld(true); } }
+        finally { if (hb) { hb.scale.copy(hs0); hb.updateMatrixWorld(true); } }
       };
     }
     {
@@ -32366,10 +32373,11 @@
           glbStatus('[GLB SUCCESS] hand.glb: survivor hands', 'ok', 6000);
         } catch (e) {
           console.error('[HandGLB] could not set up hand.glb', e);
-          glbError(`HAND.GLB SETUP ERROR: ${e && e.message || e}\n(the faceted hands stay)`, e);
+          console.warn('[HandGLB] the faceted hands stay');
         }
       }, undefined, (err) => {
-        glbError(`HAND.GLB LOAD ERROR: ${err && err.message || err}\nURL: ${new URL(HAND_GLB_URL, window.location.href).href}\n(the faceted hands stay until it's there)`, err);
+        // (r114) no hand.glb next to the page (or it can't be read): no banner, the faceted 3-fingered hands stay
+        console.info(`[HandGLB] ${HAND_GLB_URL} not loaded (${err && err.message || err}): using the faceted hands`);
       });
     }
     window.__hg = { HG, prepare: hgPrepare, make: hgMakeHand, swap: hgSwapAll };
@@ -32395,7 +32403,11 @@
     // (the reflected camera sees the default layer, layer 1 and the full-body layer your own eyes never draw, so the
     // mirror shows your whole body and head; the arms-only copy your eyes see is left out so nothing is doubled)
     function devMakeMirror(w, h) {
-      const rt = new THREE.WebGLRenderTarget(1024, Math.round(1024 * h / w), { samples: 4, type: THREE.HalfFloatType });
+      // (r114) 512 x 512, one per eye (each eye keeps its own reflection, so the two never disagree), each redrawn
+      // every 2nd frame, and not at all while you're facing away from the mirror
+      const mkRT = () => new THREE.WebGLRenderTarget(512, 512, { samples: 2, type: THREE.HalfFloatType });
+      const eyes = [{ rt: mkRT(), tm: new THREE.Matrix4(), ok: false }, { rt: mkRT(), tm: new THREE.Matrix4(), ok: false }];
+      const rt = eyes[0].rt;
       const textureMatrix = new THREE.Matrix4();
       const mat = new THREE.ShaderMaterial({
         uniforms: { tDiffuse: { value: rt.texture }, textureMatrix: { value: textureMatrix }, tint: { value: new THREE.Color(0xe4e8ec) } },
@@ -32419,17 +32431,29 @@
       mesh.userData.kcSkip = true;
       const cam = new THREE.PerspectiveCamera();
       cam.layers.mask = (1 << 0) | (1 << 1) | (1 << SURVIVOR_BODY_LAYER);
-      const _rp = new THREE.Vector3(), _cp = new THREE.Vector3(), _rot = new THREE.Matrix4(), _n = new THREE.Vector3(), _view = new THREE.Vector3(),
+      const _q4 = new THREE.Quaternion(), _rp = new THREE.Vector3(), _cp = new THREE.Vector3(), _rot = new THREE.Matrix4(), _n = new THREE.Vector3(), _view = new THREE.Vector3(),
             _look = new THREE.Vector3(), _tgt = new THREE.Vector3(), _plane = new THREE.Plane(), _clip = new THREE.Vector4(), _q = new THREE.Vector4();
-      let busy = false;
+      let busy = false, frame = 0, lastFrameT = -1;
+      const _fw = new THREE.Vector3();
       mesh.onBeforeRender = function (renderer_, scene_, camera_) {
         if (busy || !DEVR.inRoom) return;
+        // which eye this is (the desktop view counts as the left)
+        const xrc = renderer_.xr.isPresenting ? renderer_.xr.getCamera() : null;
+        const ei = xrc && xrc.cameras && xrc.cameras[1] === camera_ ? 1 : 0, E = eyes[ei];
+        const now = renderer_.info.render.frame;
+        if (ei === 0 && now !== lastFrameT) { lastFrameT = now; frame++; }
+        mat.uniforms.tDiffuse.value = E.rt.texture; mat.uniforms.textureMatrix.value = E.tm;
         _rp.setFromMatrixPosition(mesh.matrixWorld);
         _cp.setFromMatrixPosition(camera_.matrixWorld);
         _rot.extractRotation(mesh.matrixWorld);
         _n.set(0, 0, 1).applyMatrix4(_rot);
         _view.subVectors(_rp, _cp);
         if (_view.dot(_n) > 0) return;                                       // (seen from behind)
+        // facing away from it: keep the last picture (nothing of the mirror is in view anyway)
+        _fw.set(0, 0, -1).applyQuaternion(camera_.getWorldQuaternion(_q4)); if (_fw.dot(_n) > 0.35 && E.ok) return;
+        // every 2nd frame (each eye on the same frames)
+        if (E.ok && (frame & 1) === 1) return;
+        const textureMatrix = E.tm, rt = E.rt;
         _view.reflect(_n).negate().add(_rp);
         _rot.extractRotation(camera_.matrixWorld);
         _look.set(0, 0, -1).applyMatrix4(_rot).add(_cp);
@@ -32459,6 +32483,7 @@
           renderer_.render(scene_, cam);
         } catch (err) { if (!DEVR.warned) { DEVR.warned = true; console.warn('[DevRoom] mirror', err); } }
         finally {
+          E.ok = true;
           renderer_.xr.enabled = xr0; renderer_.shadowMap.autoUpdate = sh0;
           renderer_.setRenderTarget(rt0);
           if (camera_.viewport !== undefined) renderer_.state.viewport(camera_.viewport);
@@ -32553,7 +32578,7 @@
       M.mesh.position.set(R.x, MY, MZ + 0.005);
       g.add(M.mesh);
       R.mirror = M;
-      g.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+      g.traverse((o) => { if (o.isMesh) o.castShadow = false; if (o.isLight) o.castShadow = false; });   // (r114: no shadow casting in here at all)
       g.visible = false;
     }
     // ---------- going in and out (a fade through black, like any trip) ----------
@@ -32627,17 +32652,19 @@
     const DEV2 = { shape: false, blade: 'machete', built: false, sg: null, props: [], gripPrev: [false, false], roleKey: '', reloadT: 0, lyingT: 0 };
     function devShapeAvailable() { return !!(SHAPE.ready && MONG.ready); }
     // what you are in the room: 'survivor' | 'monster' | 'shape'
-    function devRoleNow() { return playerRole !== 'monster' ? 'survivor' : DEV2.shape ? 'shape' : 'monster'; }
+    // (r114: MONSTER / THE SHAPE is the same choice as the menu's SUMMER CAMP SLASHER / THE SHAPE)
+    function devRoleNow() { return playerRole !== 'monster' ? 'survivor' : MONSTER_SKIN.v === 'shape' ? 'shape' : 'monster'; }
     function devSetRole(kind) {
-      if (kind === 'survivor') { DEV2.shape = false; if (playerRole !== 'survivor') setRole('survivor'); }
+      if (kind === 'survivor') { if (playerRole !== 'survivor') setRole('survivor'); }
       else {
         if (kind === 'shape' && !devShapeAvailable()) { showToast('THE SHAPE IS NOT READY', SHAPE.failed ? 'shape.glb could not be loaded' : 'shape.glb is still loading'); return false; }
+        if (!setMonsterSkin(kind === 'shape' ? 'shape' : 'slasher', true)) return false;
         if (playerRole !== 'monster') setRole('monster');
         if (playerRole !== 'monster') return false;                          // (refused: someone else is the monster)
-        DEV2.shape = kind === 'shape';
         DEV2.blade = kind === 'shape' ? 'knife' : 'machete';
-        try { if (typeof MCH !== 'undefined' && MCH.state !== 'hand') macheteToHand(); } catch (e) { }
-        showToast(kind === 'shape' ? 'YOU ARE THE SHAPE' : 'YOU ARE THE MONSTER', kind === 'shape' ? 'Dev room: the butcher knife in your hand' : 'Dev room: the machete in your hand');
+        // the blade in your hand, and it stays there until you've gripped it and let go
+        try { if (typeof MCH !== 'undefined') { if (MCH.state !== 'hand') macheteToHand(); MCH.everGripped = false; } } catch (e) { }
+        showToast(kind === 'shape' ? 'YOU ARE THE SHAPE' : 'YOU ARE THE MONSTER', kind === 'shape' ? 'Dev room: the kitchen knife in your hand' : 'Dev room: the machete in your hand');
       }
       devRedraw();
       return true;
@@ -32645,9 +32672,9 @@
     function devEquipBlade(kind) {
       if (playerRole !== 'monster') { if (!devSetRole(kind === 'knife' ? 'shape' : 'monster')) return; }
       DEV2.blade = kind;
-      try { if (MCH.state !== 'hand') macheteToHand(); } catch (e) { }
+      try { if (MCH.state !== 'hand') macheteToHand(); MCH.everGripped = false; } catch (e) { }
       try { gameAudio.scrape(1); } catch (e) { }
-      showToast(kind === 'knife' ? 'BUTCHER KNIFE' : 'MACHETE', 'In your hand. Swing it (Grip holds it, let go to drop it)');
+      showToast(kind === 'knife' ? 'KITCHEN KNIFE' : 'MACHETE', 'In your hand. Grip it to hold it; let go of Grip to drop it');
       devRedraw();
     }
     function devRedraw() { try { if (DEV2.rolePanel) redrawPanel(DEV2.rolePanel); if (DEV2.rackPanel) redrawPanel(DEV2.rackPanel); } catch (e) { } }
@@ -32693,7 +32720,7 @@
           drawButton(c, x, 100, bw, 150, label, { on: now === id, hover: uiButton(p, 'role:' + id, x, 100, bw, 150), size: 34 });
         });
         c.fillStyle = 'rgba(207,226,255,0.75)'; c.font = `24px ${UI_FONT}`; c.textAlign = 'center';
-        c.fillText(now === 'shape' ? 'THE SHAPE (shape.glb) with the butcher knife' : now === 'monster' ? 'The monster (monster.glb) with the machete' : 'A survivor (survivor.glb, hand.glb hands)', W / 2, 300);
+        c.fillText(now === 'shape' ? 'THE SHAPE (shape.glb) with the kitchen knife' : now === 'monster' ? 'The monster (monster.glb) with the machete' : 'A survivor (survivor.glb, hand.glb hands)', W / 2, 300);
         c.fillStyle = 'rgba(207,226,255,0.5)'; c.font = `21px ${UI_FONT}`;
         c.fillText('Point and pull the Trigger (or click). Check yourself in the mirror.', W / 2, 350);
         if (!devShapeAvailable()) c.fillText(SHAPE.failed ? '(shape.glb could not be loaded)' : '(shape.glb still loading)', W / 2, 395);
@@ -32738,7 +32765,7 @@
         const mon = playerRole === 'monster', sg = DEV2.sg;
         drawButton(c, 30, 80, 280, 110, sg && sg.held >= 0 ? 'SHOTGUN: HELD' : 'SHOTGUN', { on: !!(sg && sg.held >= 0), hover: false, size: 26 });
         drawButton(c, 340, 80, 280, 110, 'MACHETE', { on: mon && DEV2.blade === 'machete', hover: uiButton(p, 'blade:machete', 340, 80, 280, 110), size: 30 });
-        drawButton(c, 650, 80, 280, 110, 'BUTCHER KNIFE', { on: mon && DEV2.blade === 'knife', hover: uiButton(p, 'blade:knife', 650, 80, 280, 110), size: 28 });
+        drawButton(c, 650, 80, 280, 110, 'KITCHEN KNIFE', { on: mon && DEV2.blade === 'knife', hover: uiButton(p, 'blade:knife', 650, 80, 280, 110), size: 28 });
         c.fillStyle = 'rgba(207,226,255,0.6)'; c.font = `20px ${UI_FONT}`; c.textAlign = 'center';
         c.fillText(mon ? 'Grip a blade on the rack (or press its button) to hold it' : 'Survivor: Grip the shotgun on the shelf, Trigger to fire', W / 2, 222); c.textAlign = 'left';
       }, (id) => { if (id && id.startsWith('blade:')) { devEquipBlade(id.slice(6)); try { waitingClick(false); } catch (e) { } } }, { opaque: true });
@@ -32756,18 +32783,8 @@
     const _d2H = new THREE.Vector3(), _d2P = new THREE.Vector3();
     function updateDevRoom2(dt) {
       const inRoom = DEVR.inRoom;
-      if (!inRoom) { if (DEV2.shape || DEV2.blade !== 'machete') { DEV2.shape = false; DEV2.blade = 'machete'; } return; }
-      if (playerRole !== 'monster' && DEV2.shape) DEV2.shape = false;
-      // THE SHAPE in the test room: shape.glb over your monster, as on Hallowcreek (after the map's own check has run)
-      if (devShapeAvailable() && monMe) {
-        const on = DEV2.shape && playerRole === 'monster' && monMe.root.visible;
-        if (on) {
-          glbHide(monMe, true);
-          if (!shapeCopies.me) { shapeCopies.me = shapeInstance(true); monMe.shapeTwin = shapeCopies.me; }
-          shapeCopies.me.root.visible = true;
-          shapeFollow(shapeCopies.me, monMe, 'eyes', currentMap);
-        }
-      }
+      if (!inRoom) { DEV2.blade = MONSTER_SKIN.v === 'shape' ? 'knife' : 'machete'; return; }
+      // (THE SHAPE over your monster: see X58, the same everywhere off Hallowcreek)
       // the blade's look: the butcher knife skin (THE SHAPE's knife), or the plain machete
       try { jkSickleSet(mMachete, playerRole === 'monster' && DEV2.blade === 'knife'); } catch (e) { }
       // the shotgun: reloads itself, and goes back on the shelf when it's been dropped a while
@@ -33058,6 +33075,72 @@
       };
     }
     window.__dmy = { DMY, hit: (k, dmg) => { const d = DMY.list[k]; if (!d) return false; d.base.getWorldPosition(_dmP); _dmP.y += d.lift + d.H * 0.6; return dmyHit(d, _dmP, new THREE.Vector3(1, 0, 0), dmg, 3, 'blade'); } };
+
+    // =====================================================================
+    //  r114: WHICH MONSTER (menu: MONSTER -> SUMMER CAMP SLASHER / THE SHAPE)
+    //  - SUMMER CAMP SLASHER: monster.glb with the machete (as always)
+    //  - THE SHAPE: shape.glb over your monster with the kitchen knife, on every map (Hallowcreek's monster is
+    //    THE SHAPE whatever you pick, as before). Your choice is kept on this device and goes out with your state,
+    //    so everyone in your room sees the monster you picked.
+    // =====================================================================
+    function setMonsterSkin(v, quiet) {
+      v = v === 'shape' ? 'shape' : 'slasher';
+      if (v === 'shape' && !(SHAPE.ready && MONG.ready)) { showToast('THE SHAPE IS NOT READY', SHAPE.failed ? 'shape.glb could not be loaded' : 'shape.glb is still loading'); return false; }
+      const was = MONSTER_SKIN.v;
+      MONSTER_SKIN.v = v;
+      try { localStorage.setItem('grimape_monster_skin', v); } catch (e) { }
+      try { if (DEVR.inRoom) DEV2.blade = v === 'shape' ? 'knife' : 'machete'; } catch (e) { }
+      if (!quiet && was !== v) showToast(v === 'shape' ? 'THE SHAPE' : 'SUMMER CAMP SLASHER', v === 'shape' ? 'shape.glb with the kitchen knife' : 'monster.glb with the machete');
+      try { if (menuGroup.visible) redrawPanel(menuPanel); } catch (e) { }
+      try { netSendState(true); } catch (e) { }
+      return true;
+    }
+    // is the blade in your hand the kitchen knife right now?
+    function monKnifeNow() {
+      if (playerRole !== 'monster') return false;
+      if (currentMap === 'hallowcreek') return true;
+      try { if (DEVR.inRoom) return DEV2.blade === 'knife'; } catch (e) { }
+      return MONSTER_SKIN.v === 'shape';
+    }
+    // your choice goes out with your state
+    {
+      const baseExtraMS = r67StateExtra;
+      r67StateExtra = function (d) { const out = baseExtraMS(d); try { if (playerRole === 'monster' && MONSTER_SKIN.v === 'shape') d.ms = 'shape'; } catch (e) { } return out; };
+    }
+    // every frame (after the map's own monster checks): THE SHAPE over the monsters that picked it, off Hallowcreek
+    function shapeSkinApply(I, copy, setCopy, map) {
+      glbHide(I, true);
+      let S = copy;
+      if (!S) { S = shapeInstance(I === monMe); setCopy(S); I.shapeTwin = S; }
+      S.root.visible = true;
+      shapeFollow(S, I, 'eyes', map);
+    }
+    function updateMonsterSkins() {
+      if (!SHAPE.ready || !MONG.ready || titleActive) return;
+      // you
+      if (monMe && currentMap !== 'hallowcreek') {
+        const on = playerRole === 'monster' && MONSTER_SKIN.v === 'shape' && monMe.root.visible;
+        if (on) shapeSkinApply(monMe, shapeCopies.me, (S) => { shapeCopies.me = S; }, currentMap);
+        let inRoom = false; try { inRoom = DEVR.inRoom; } catch (e) { }
+        if (!inRoom) jkSickleSet(mMachete, playerRole === 'monster' && MONSTER_SKIN.v === 'shape');
+      }
+      // everyone else who picked it, in the same place as you
+      for (const r of netPeers().values()) {
+        const I = r.monGlb, s = r.st; if (!I || !s) continue;
+        if (s.m === 'hallowcreek' || s.m !== currentMap || s.ms !== 'shape' || s.r !== 'm' || !I.root.visible) continue;
+        shapeSkinApply(I, r.shapeGlb, (S) => { r.shapeGlb = S; }, s.m);
+        if (r.monGlbMachete) jkSickleSet(r.monGlbMachete, true);
+      }
+    }
+    {
+      const baseNetMS = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetMS(dt);
+        try { updateMonsterSkins(); } catch (e) { if (!updateMonsterSkins.warned) { updateMonsterSkins.warned = true; console.warn('[MonsterSkin]', e); } }
+        return r;
+      };
+    }
+    window.__mskin = { set: setMonsterSkin, now: () => MONSTER_SKIN.v, knife: monKnifeNow, menuShot: () => { redrawPanel(menuPanel); return menuPanel.canvas.toDataURL('image/png'); } };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
