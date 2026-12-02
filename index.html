@@ -6323,6 +6323,8 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'FIX', date: '02/12/26', title: 'MONSTERS STAND TALL, PULL LIMBS OFF',
+        text: "THE SHAPE stays upright and seated on the floor (only his head turns), with sealed shoulders and smooth stand-in arms again. The Summer Camp Slasher is 1.4x a survivor and his feet stay on the floor; his fingers fold straight in, all three joints. The machete is a heavier cleaver. Dev room dummies: no more stretched shreds when a limb comes off. Grip a dummy's arm or head and pull to tear it off; the stump squirts and spatters whoever is close." },
       { tag: 'FIX', date: '02/12/26', title: 'SHAPE ARMS, HANDS, MIRROR & GORE',
         text: "Survivor hands stay matte dark charcoal-brown even right against the flashlight. THE SHAPE stands at his full height (about 1.4x a survivor) with your eyes at his, and uses his own arms (shoulders held within 55 degrees, legs and hips locked), which you can see in first person and in the mirror. The dev room mirror redraws every 3rd frame, only when you're near it and facing it, without flicker. An empty shotgun no longer clicks. Cut-off heads have a neck and every cut end is sealed, with the insides centred on it." },
       { tag: 'NEW', date: '02/12/26', title: 'HAND.GLB SURVIVOR HANDS',
@@ -12111,7 +12113,7 @@
       monsterModel.add(upper, fore, hand);
       return { side, upper, fore, foreSleeve, wrist, hand, dangle };
     });
-    // the straight silver machete with a dark grip and a crossguard, held in the right fist: the handle runs through the
+    // the silver machete (r119: a heavy cleaver-style blade) with a dark grip and a crossguard, held in the right fist: the handle runs through the
     // centre of the palm along the grip axis (Z) with the claws curled round it, the blade points forward (-Z), edge down
     const mMachete = new THREE.Group();
     const MACHETE_BLADE = { z0: -0.078, z1: -0.6 };          // blade, from the guard to the tip (hand space, before scale)
@@ -12123,11 +12125,20 @@
       for (let k = 0; k < 5; k++) mb2.add(new THREE.TorusGeometry(0.0175, 0.0035, 4, 10), gripMat, 0, 0, -0.048 + k * 0.024, 0, 0, 0);   // cord wrap
       mb2.add(new THREE.CylinderGeometry(0.021, 0.021, 0.012, 10), guardMat, 0, 0, 0.073, Math.PI / 2, 0, 0);                         // pommel
       mb2.add(UNIT_BOX, guardMat, 0, -0.004, -0.069, 0, 0, 0, 0.016, 0.1, 0.014);                                                     // crossguard
-      const bs = new THREE.Shape();                          // blade outline: x = along the blade, y = across (edge at -y)
-      bs.moveTo(0, -0.026); bs.lineTo(0.47, -0.027); bs.lineTo(0.522, 0.002); bs.lineTo(0.48, 0.022); bs.lineTo(0, 0.021); bs.lineTo(0, -0.026);
-      const blade = new THREE.ExtrudeGeometry(bs, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.0012, bevelSize: 0.002, bevelSegments: 1 });
+      // (r119) a heavy machete-cleaver: narrow at the guard, the edge bellying out wide towards the tip, a curved
+      // swept tip and a straight thick spine (x = along the blade, y = across, the edge at -y)
+      const bs = new THREE.Shape();
+      bs.moveTo(0, -0.03);
+      bs.lineTo(0.16, -0.036);
+      bs.quadraticCurveTo(0.37, -0.058, 0.465, -0.045);      // the belly of the edge, widest near the tip
+      bs.quadraticCurveTo(0.52, -0.03, 0.518, 0.004);        // the curved tip
+      bs.quadraticCurveTo(0.512, 0.03, 0.475, 0.034);        // round over onto the spine
+      bs.lineTo(0.3, 0.031);
+      bs.quadraticCurveTo(0.12, 0.026, 0, 0.022);            // the spine back to the guard
+      bs.lineTo(0, -0.03);
+      const blade = new THREE.ExtrudeGeometry(bs, { depth: 0.0055, bevelEnabled: true, bevelThickness: 0.0014, bevelSize: 0.0022, bevelSegments: 1, curveSegments: 10 });
       const p = blade.attributes.position, uv = blade.attributes.uv;
-      for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 0.52, (p.getY(i) + 0.027) / 0.05);
+      for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 0.52, (p.getY(i) + 0.058) / 0.094);
       blade.rotateY(Math.PI / 2);                            // along -Z, flat in the YZ plane
       blade.translate(-0.002, -0.004, -0.076);
       mb2.addMatrix(blade, mBladeMat, IDENTITY);
@@ -24113,13 +24124,37 @@
       inst.fingers = { R: [], L: [] };
       inst.curlS = { R: { trig: 0, grip: 0, thumb: 0 }, L: { trig: 0, grip: 0, thumb: 0 } };
       inst.curlT = { R: { trig: 0, grip: 0, thumb: 0 }, L: { trig: 0, grip: 0, thumb: 0 } };
+      // (r119) each joint's own curl axis, worked out from the hand at rest: the finger's direction at that joint crossed
+      // with the palm's normal (the side the fingers close towards), taken into that bone's own frame. So all three
+      // segments of every finger, the fingertip included, fold straight in towards the palm, never back or sideways
+      root.updateMatrixWorld(true);
+      const _cw = (b) => b.getWorldPosition(new THREE.Vector3());
       for (const [file, sd] of [['Left', aIsRight ? 'R' : 'L'], ['Right', aIsRight ? 'L' : 'R']]) {
         const ax = MON_CURL[file];
-        for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) {
-          const b = byName[file + 'Hand' + f + k]; if (!b) continue;
-          const grp = f === 'Thumb' ? 'thumb' : (f === 'Index' || f === 'Middle') ? 'trig' : 'grip';
-          const axis = f === 'Thumb' ? ax.thumb : grp === 'trig' ? ax.index : ax.ring;
-          inst.fingers[sd].push({ b, grp, axis: axis.clone().normalize(), ang: f === 'Thumb' ? 0.6 : 0.85 });   // (inward only, one axis; r116: 0.85 rad a joint, tight round the handle)
+        const hand = byName[file + 'Hand'], i1 = byName[file + 'HandIndex1'], p1 = byName[file + 'HandPinky1'] || byName[file + 'HandRing1'];
+        let palm = null;
+        if (hand && i1 && p1) {
+          const h = _cw(hand), c = new THREE.Vector3().crossVectors(_cw(i1).sub(h), _cw(p1).sub(h));
+          if (c.lengthSq() > 1e-12) palm = c.normalize().multiplyScalar(file === 'Left' ? -1 : 1);   // (the palm side: the left hand's cross points out of its back)
+        }
+        for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
+          let lastDir = null;
+          for (let k = 1; k <= 3; k++) {
+            const b = byName[file + 'Hand' + f + k]; if (!b) continue;
+            const grp = f === 'Thumb' ? 'thumb' : (f === 'Index' || f === 'Middle') ? 'trig' : 'grip';
+            let axis = null;
+            if (palm) {
+              const nx = byName[file + 'Hand' + f + (k + 1)] || b.children.find((o) => o.isBone);
+              const d = nx ? _cw(nx).sub(_cw(b)) : (lastDir ? lastDir.clone() : null);
+              if (d && d.lengthSq() > 1e-12) {
+                d.normalize(); lastDir = d.clone();
+                const w = new THREE.Vector3().crossVectors(d, palm);                // (turning d about this moves it towards the palm)
+                if (w.lengthSq() > 1e-8) axis = w.normalize().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert());
+              }
+            }
+            if (!axis) axis = (f === 'Thumb' ? ax.thumb : grp === 'trig' ? ax.index : ax.ring).clone();   // (the old fixed axis, if the hand can't be measured)
+            inst.fingers[sd].push({ b, grp, axis: axis.normalize(), ang: f === 'Thumb' ? 0.6 : 0.85 });   // (inward only; r116: 0.85 rad a joint, tight round the handle)
+          }
         }
       }
       return inst;
@@ -29329,9 +29364,10 @@
     // Hallowcreek keeps its JK_HEIGHT, and with THE SHAPE loaded your eyes are his, reared up on his knuckles
     // (r116: off Hallowcreek the monster's eyes are 1.3x a survivor's eyes, and its body is sized so its own eyes are
     // exactly there: properly proportioned next to survivors and the dev room's dummies, not towering over them)
-    const MON_EYE_RATIO = 1.3;
-    const MON_GLB_EYE = SPAWN_HEAD_HEIGHT * MON_EYE_RATIO;
-    const MON_GLB_CAP = MON_GLB_EYE / MON_EYE_FRAC;
+    // (r119: monster.glb stands 1.4x a survivor's full height, his eyes where his model's eyes are at that height)
+    const MON_HEIGHT_RATIO = 1.4;
+    const MON_GLB_CAP = SURVIVOR_GLB_HEIGHT * SURVIVOR_GLB_FIT * MON_HEIGHT_RATIO;
+    const MON_GLB_EYE = MON_GLB_CAP * MON_EYE_FRAC;
     const monCapFor = (map) => (map === 'hallowcreek' ? JK_HEIGHT : MON_GLB_CAP);
     // (r118: as THE SHAPE on any map, your eyes are his own eyes at his full height (about 1.4x a survivor), so he
     // stands tall instead of bowing down to the floor under eyes set for the shorter monster.glb)
@@ -29361,6 +29397,12 @@
           inst.root.position.y = Math.max(floorUnder(map, headPos.x, headPos.z), top - cap * MON_EYE_FRAC);
           inst.root.updateMatrixWorld(true);
         }
+        // (r119) seated on the floor: his feet never hover above the ground (a head held higher than his eyes no longer
+        // lifts the whole body into the air; crouching still lowers him as before)
+        try {
+          const fl = floorUnder(map, inst.root.position.x, inst.root.position.z);
+          if (Number.isFinite(fl) && inst.root.position.y > fl + 1e-3) { inst.root.position.y = fl; inst.root.updateMatrixWorld(true); }
+        } catch (e) { }
         return r;
       };
     }
@@ -29473,7 +29515,7 @@
     const SHAPE_EYE_MODEL = new THREE.Vector3(-0.046, 0.33, 0.0);       // (measured: just behind the mask's eye holes)
     const SHAPE_FIST_MODEL = { L: new THREE.Vector3(0.812, -0.357, 0.266), R: new THREE.Vector3(-0.826, -0.377, 0.266) };   // (measured: fist centres)
     const SHAPE_SHOULDER_MAX = 55 * Math.PI / 180, SHAPE_ELBOW_MAX = 1.7, SHAPE_ROLL_MAX = 0.9, SHAPE_HEAD_MAX = 0.9, SHAPE_MIDLINE = 0.05;   // (r98: tighter: the sleeves bend, never spike; r118: the shoulder within +-55 degrees of rest)
-    const SHAPE_REAR = 0.1;                 // (r98: he stands reared up on his knuckles: his hem this far (fraction of his height) off the floor)
+    const SHAPE_REAR = 0.0;                 // (r119: seated on the floor, his hem at y = 0; was 0.1 reared up)                 // (r98: he stands reared up on his knuckles: his hem this far (fraction of his height) off the floor)
     const SHAPE = { ready: false, failed: false, src: null, height: 1, minY: 0, cx: 0, cz: 0, fpGeo: null, status: { el: null, text: '', kind: 'wait' } };
     function shapeReady() { return !!(shapeReady.ok); }                  // (hoisted: Jack's module asks)
     function hcMonsterName() { return shapeReady() ? 'THE SHAPE' : "Jack o' Harvest"; }
@@ -29691,11 +29733,10 @@
         I.eye.getWorldPosition(_sV1);
         const off = _sV2.copy(S.eyeRoot).multiplyScalar(H).applyQuaternion(S.root.quaternion);
         S.root.position.subVectors(_sV1, off);
-        const fl = floorUnder(map, S.root.position.x, S.root.position.z);
-        if (S.root.position.y < fl) {                                          // (crouching low: he bows forward from the hem instead of sinking)
-          const lean = THREE.MathUtils.clamp((fl - S.root.position.y) / (0.6 * H), 0, 0.7);
-          S.root.position.y = fl; S.root.rotation.set(lean, yaw, 0, 'YXZ');
-        }
+        // (r119) always upright and seated on the floor: looking up or down (or crouching) never tilts his body or lifts
+        // him off the ground; only his Head turns (clamped) with yours
+        S.root.position.y = floorUnder(map, S.root.position.x, S.root.position.z);
+        S.root.rotation.set(0, yaw, 0, 'YXZ');
       } else {
         const fl = groundY(map, I.root.position.x, I.root.position.z);
         S.root.position.set(I.root.position.x, (I === monAI ? Math.max(fl, ai.pos.y) : fl) + SHAPE_REAR * H, I.root.position.z);   // (reared up on his knuckles, however low its body crouches)
@@ -30416,9 +30457,9 @@
     // RightHand are kept on the coverall and solved onto the fists (X44's solver, the shoulder clamped to +-55 degrees,
     // the hips and every leg bone locked rigid); nothing is cut off and no stand-in arms are built. Only the head
     // limit below still applies. Set to false to go back to the r101 stand-in gorilla arms.
-    const SHAPE_RIGGED_ARMS = true;
+    const SHAPE_RIGGED_ARMS = false;                                        // (r119: back to the sealed sockets and stand-in arms: his rigged sleeves spiked)
     const SHAPE_ARM_BONES = /^(Left|Right)(Shoulder|Arm|ForeArm|Hand|Leg|Foot|ToeBase|Toe_End)$/;
-    const SHAPE_HEAD_LIM = { pitch: 0.55, yaw: 0.95, roll: 0.30 };
+    const SHAPE_HEAD_LIM = { pitch: 35 * Math.PI / 180, yaw: 50 * Math.PI / 180, roll: 20 * Math.PI / 180 };   // (r119: +-35 pitch, +-50 yaw, +-20 roll degrees)
     const shapeArmMat = new THREE.MeshStandardMaterial({ color: 0x2b3240, roughness: 0.88, metalness: 0.0 });      // the coverall: dark charcoal blue
     const shapeHandMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc2, roughness: 0.75, metalness: 0.0 });     // pale hands
     const shapeSeamMat = new THREE.MeshStandardMaterial({ color: 0x1c212b, roughness: 0.9, metalness: 0.0 });      // the seams and cuffs
@@ -33497,7 +33538,7 @@
           if (S && S === shapeCopies.me) {
             sfpHideCopy(S);
             // (r115 put every bone of your copy back in its bind pose; r118: only without his own arms, which now move)
-            if (!SHAPE_RIGGED_ARMS) { for (const b of Object.values(S.byName)) if (b.userData.rest) b.quaternion.copy(b.userData.rest.q); S.root.updateMatrixWorld(true); }
+            if (!SHAPE_RIGGED_ARMS) { for (const b of Object.values(S.byName)) if (b.userData.rest && b !== S.head) b.quaternion.copy(b.userData.rest.q); S.root.updateMatrixWorld(true); }   // (r119: his Head still turns, within its limits)
           }
         } catch (e) { }
         return r;
@@ -33668,10 +33709,10 @@
       try { g = sv3BakedPiece({ rig: inst }, part); } catch (e) { console.warn('[Dummy] sever', e); }
       if (!g) return false;
       g.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.userData.kcSkip = true; } });
-      // gone from the dummy (collapsed into its joint) with a capped stump on the torso
-      const S = { part, bone, auto: part === 'H' ? null : [B[part].u.matrixAutoUpdate, B[part].l.matrixAutoUpdate, B[part].h.matrixAutoUpdate] };
-      if (part !== 'H') { const A = B[part]; A.u.matrixAutoUpdate = A.l.matrixAutoUpdate = A.h.matrixAutoUpdate = true; }
-      bone.scale.setScalar(0.001); bone.updateMatrixWorld(true);
+      // (r119) gone from the dummy: its triangles are left out of the dummy's mesh (and of its blood overlay), nothing is
+      // squashed into the joint, so no stretched spikes or floating shreds are left on the body; a capped stump on the torso
+      const S = { part, bone };
+      try { dsvHideTris(d, inst, bone); } catch (e) { console.warn('[Dummy] hide limb', e); }
       try {
         if (B.root) {
           const cap = dmxCap(part === 'H');
@@ -33688,6 +33729,8 @@
         }
       } catch (e) { }
       d.sev[part] = S;
+      // (r119) and the stump keeps squirting for a few seconds, in pulses
+      (d.spurts = d.spurts || []).push({ S, t: 0, next: 0 });
       // it flies off the way the blow went
       _dsA.set(dir.x, 0, dir.z); if (_dsA.lengthSq() < 1e-6) _dsA.set(Math.random() - 0.5, 0, Math.random() - 0.5); _dsA.normalize();
       const v = new THREE.Vector3(_dsA.x * 2.4, part === 'H' ? 2.2 : 1.6, _dsA.z * 2.4);
@@ -33704,6 +33747,36 @@
       try { showToast(`${d.name}: ${part === 'H' ? 'HEAD' : part === 'L' ? 'LEFT ARM' : 'RIGHT ARM'} OFF`, 'It grows back when the dummy resets'); } catch (e) { }
       return true;
     }
+    // the dummy's mesh without the triangles of every severed limb (the same test as the baked piece: a vertex belongs
+    // to the limb if at least half its weight is on the limb's bones); its own geometry object, sharing the attributes
+    function dsvHideTris(d, inst, rootBone) {
+      const mesh = inst.mesh, sk = mesh.skeleton;
+      if (!d.geo0) d.geo0 = mesh.geometry;
+      const g0 = d.geo0, SI = g0.attributes.skinIndex, SW = g0.attributes.skinWeight, I0 = g0.index;
+      if (!SI || !SW) return;
+      d.hideBones = d.hideBones || new Set();
+      sk.bones.forEach((b, i) => { for (let o = b; o; o = o.parent) { if (o === rootBone) { d.hideBones.add(i); break; } if (o === mesh) break; } });
+      const n = g0.attributes.position.count, member = new Uint8Array(n);
+      for (let v = 0; v < n; v++) { let w = 0; for (let c = 0; c < 4; c++) if (d.hideBones.has(SI.getComponent(v, c))) w += SW.getComponent(v, c); member[v] = w >= 0.5 ? 1 : 0; }
+      const keep = [], T = I0 ? I0.count / 3 : n / 3;
+      for (let t = 0; t < T; t++) {
+        const a = I0 ? I0.getX(t * 3) : t * 3, b = I0 ? I0.getX(t * 3 + 1) : t * 3 + 1, c = I0 ? I0.getX(t * 3 + 2) : t * 3 + 2;
+        if (!(member[a] || member[b] || member[c])) keep.push(a, b, c);
+      }
+      const g = new THREE.BufferGeometry();
+      for (const k of Object.keys(g0.attributes)) g.setAttribute(k, g0.attributes[k]);
+      g.setIndex(keep); g.boundingSphere = g0.boundingSphere; g.boundingBox = g0.boundingBox;
+      const old = mesh.geometry;
+      for (const m of [mesh, ...mesh.children]) if (m.isMesh && (m === mesh || m.geometry === old || m.geometry === g0)) m.geometry = g;
+      if (old !== g0) old.dispose();
+    }
+    function dsvShowTris(d, inst) {
+      if (!d.geo0 || !inst) return;
+      const mesh = inst.mesh, cur = mesh.geometry;
+      for (const m of [mesh, ...mesh.children]) if (m.isMesh && m.geometry === cur) m.geometry = d.geo0;
+      if (cur !== d.geo0) cur.dispose();
+      d.hideBones = null;
+    }
     function dsvDrop(P) {
       const i = DSV.pieces.indexOf(P); if (i >= 0) DSV.pieces.splice(i, 1);
       const g = P.g;
@@ -33718,14 +33791,10 @@
       const inst = d.inst;
       for (const part of Object.keys(d.sev)) {
         const S = d.sev[part];
-        S.bone.scale.setScalar(1);
         if (S.cap) dmxFreeCap(S.cap);
-        if (inst && part !== 'H' && S.auto) {
-          const A = inst.bones[part]; A.u.matrixAutoUpdate = S.auto[0]; A.l.matrixAutoUpdate = S.auto[1]; A.h.matrixAutoUpdate = S.auto[2];
-          try { solveRigArm(inst, part, null, 0, null, null); } catch (e) { }
-        }
       }
-      d.sev = null;
+      try { dsvShowTris(d, inst); } catch (e) { }
+      d.sev = null; d.spurts = null;
       if (inst) inst.mesh.updateMatrixWorld(true);
       for (const P of [...DSV.pieces]) if (P.d === d) dsvDrop(P);
     }
@@ -33752,6 +33821,86 @@
         } catch (e) { console.warn('[Dummy] dismember', e); }
         return ok;
       };
+    }
+    // ---------- (r119) the stumps squirt, and the blood lands on whoever is close: the monster or the survivor ----------
+    const _dsP = new THREE.Vector3(), _dsN = new THREE.Vector3(), _dsQ = new THREE.Quaternion(), _dsH = new THREE.Vector3();
+    const DSV_SPURT_T = 4.5;
+    function dsvOwnSets() {
+      try {
+        if (playerRole === 'monster') return gvMonsterSets(monMe);
+        const S = gvSurvivorSet(survivorRig && survivorRig.local); return S ? [S] : [];
+      } catch (e) { return []; }
+    }
+    // blood on your own body where you are near the spray: your hands (the one that pulled it, the one with the blade)
+    // and your chest; a little at a time so it builds up
+    function dsvResidue(src, dir, strength) {
+      const sets = dsvOwnSets(); if (!sets.length) return;
+      const pts = [];
+      for (let i = 0; i < hands.length; i++) { const h = hands[i]; if (h && h.tracked) pts.push(h.last); }
+      try { camera.getWorldPosition(_dsH); _dsH.y -= 0.22; pts.push(_dsH.clone()); } catch (e) { }
+      for (const p of pts) {
+        const dist = p.distanceTo(src); if (dist > 1.1) continue;
+        // (in front of the spray, or right up against it)
+        _dsC.subVectors(p, src); const along = _dsC.dot(dir) / Math.max(1e-4, dist);
+        if (dist > 0.35 && along < 0.2) continue;
+        try { gvWound(sets, p, 0.03 + 0.03 * strength * (1 - dist / 1.1), dir, 0.4, true); } catch (e) { }
+      }
+    }
+    function updateSpurts(dt) {
+      for (const d of DMY.list) {
+        if (!d.spurts || !d.spurts.length) continue;
+        for (const sp of [...d.spurts]) {
+          sp.t += dt;
+          if (sp.t > DSV_SPURT_T) { d.spurts.splice(d.spurts.indexOf(sp), 1); continue; }
+          if (sp.t < sp.next) continue;
+          sp.next = sp.t + 0.22 + Math.random() * 0.12;                         // (a pulse, with the heartbeat)
+          const S = sp.S, cap = S.cap;
+          if (cap) { cap.updateWorldMatrix(true, false); cap.getWorldPosition(_dsP); _dsN.set(0, 1, 0).applyQuaternion(cap.getWorldQuaternion(_dsQ)).normalize(); }
+          else { S.bone.getWorldPosition(_dsP); _dsN.set(0, 1, 0); }
+          const fade = 1 - sp.t / DSV_SPURT_T, k = 0.5 + fade;
+          try {
+            for (let q = 0; q < 6; q++) bloodDrop(_dsP.x, _dsP.y, _dsP.z, _dsN.x * (1.2 + Math.random()) * k + (Math.random() - 0.5) * 0.5, _dsN.y * (1.2 + Math.random()) * k + 0.6 * k, _dsN.z * (1.2 + Math.random()) * k + (Math.random() - 0.5) * 0.5, 0.006 + Math.random() * 0.008);
+            if (Math.random() < 0.5) gvSpray(_dsP, _dsN, Math.round(10 * k), 0.8 * k);
+            if (Math.random() < 0.35) { _dsC.copy(_dsP).addScaledVector(_dsN, 0.5 * k); gvFloorHit(_dsC, _dsN, 0.4); }
+          } catch (e) { }
+          dsvResidue(_dsP, _dsN, k);
+        }
+      }
+    }
+    // ---------- (r119) pulling a limb off: Grip on a dummy's arm or head, and pull ----------
+    const DSV_GRAB_R = 0.11, DSV_PULL = 0.22;
+    const DSV_GRAB = [null, null], DSV_GRIPPREV = [false, false];
+    function updateDummyGrabs() {
+      if (!renderer.xr.isPresenting) { DSV_GRAB[0] = DSV_GRAB[1] = null; return; }
+      for (let i = 0; i < hands.length; i++) {
+        const c = controllers[i], h = hands[i];
+        const grip = !!(c && c.userData.inputSource && c.userData.inputSource.gamepad && c.userData.inputSource.gamepad.buttons[1] && c.userData.inputSource.gamepad.buttons[1].pressed);
+        const edge = grip && !DSV_GRIPPREV[i]; DSV_GRIPPREV[i] = grip;
+        if (!grip || !h || !h.tracked) { DSV_GRAB[i] = null; continue; }
+        // (not the hand holding the blade or the shotgun)
+        if (playerRole === 'monster' && i === rightHandIndex() && (typeof MCH === 'undefined' || MCH.state === 'hand')) { DSV_GRAB[i] = null; continue; }
+        if (DEV2.sg && DEV2.sg.held === i) { DSV_GRAB[i] = null; continue; }
+        if (edge) {
+          let best = null, bd = DSV_GRAB_R;
+          for (const d of DMY.list) {
+            if (!d.inst || !d.inst.bones || d.state !== 'up') continue;
+            for (const part of ['L', 'R', 'H']) {
+              if (d.sev && d.sev[part]) continue;
+              if (dsvSegment(d.inst, part, _dsA, _dsB) === false) continue;
+              const dist = dsvDist(h.last, _dsA, _dsB);
+              if (dist < bd) { bd = dist; best = { d, part }; }
+            }
+          }
+          if (best) { DSV_GRAB[i] = { ...best, from: h.last.clone() }; pulse(c, 0.4, 40); }
+        }
+        const G = DSV_GRAB[i]; if (!G) continue;
+        const pulled = h.last.distanceTo(G.from);
+        if (pulled > DSV_PULL) {
+          const dir = _dsC.subVectors(h.last, G.from).clone();
+          if (dsvSever(G.d, G.part, h.last, dir)) { pulse(c, 1.0, 120); dsvResidue(h.last, dir.normalize().negate(), 1.2); }
+          DSV_GRAB[i] = null;
+        } else if (pulled > 0.06) pulse(c, 0.15 + pulled, 16);                // (the strain, building as you pull)
+      }
     }
     // the pieces: gravity, a bounce or two on the dev room's floor (y = 0), then lying still and dripping
     function updateDummyPieces(dt) {
@@ -33791,6 +33940,7 @@
       updateNet = function (dt) {
         const r = baseNetDsv(dt);
         try { updateDummyPieces(dt); } catch (e) { if (!DSV.warned) { DSV.warned = true; console.warn('[Dummy] pieces', e); } }
+        try { if (DEVR.inRoom) { updateSpurts(Math.min(dt || 0.016, 0.05)); updateDummyGrabs(); } } catch (e) { if (!DSV.warned2) { DSV.warned2 = true; console.warn('[Dummy] spurts / grabs', e); } }
         // walking out of the room: every dummy whole again, nothing left lying about
         try { if (!DEVR.inRoom && DSV.pieces.length) for (const d of DMY.list) dsvRestore(d); } catch (e) { }
         return r;
