@@ -6323,6 +6323,8 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'FIX', date: '02/12/26', title: 'SHAPE ARMS, HANDS, MIRROR & GORE',
+        text: "Survivor hands stay matte dark charcoal-brown even right against the flashlight. THE SHAPE stands at his full height (about 1.4x a survivor) with your eyes at his, and uses his own arms (shoulders held within 55 degrees, legs and hips locked), which you can see in first person and in the mirror. The dev room mirror redraws every 3rd frame, only when you're near it and facing it, without flicker. An empty shotgun no longer clicks. Cut-off heads have a neck and every cut end is sealed, with the insides centred on it." },
       { tag: 'NEW', date: '02/12/26', title: 'HAND.GLB SURVIVOR HANDS',
         text: "Survivors (you and everyone else) now have hand.glb hands: 16 cm long, the right one a mirrored copy of the left, in matte dark charcoal-brown skin with a fine grain that the flashlight can't wash out. Trigger curls the inner finger, Grip the outer one, X / A the thumb, and the wrist chains and charms sit just behind them. Without hand.glb next to the page, the faceted hands stay." },
       { tag: 'NEW', date: '01/12/26', title: 'DEV ROOM: DISMEMBER THE DUMMIES',
@@ -16712,12 +16714,7 @@
     const gunPrev = [[false, false], [false, false]];
     function fireStunGun(sg, i) {
       const c = controllers[i];
-      if (sg.shells <= 0) {                                   // empty: just a click
-        gunAudio.click(); pulse(c, 0.15, 20);
-        const now = performance.now();
-        if (now - sg.emptyNoteT > 2500) { sg.emptyNoteT = now; showToast('*CLICK*  0/1 SHELLS', 'The shotgun is empty'); }
-        return;
-      }
+      if (sg.shells <= 0) return;                             // (r118: empty (0/1 SHELLS): the trigger does nothing at all, no dry-fire click)
       sg.shells = 0; drawShells(sg);
       gunAudio.blast();
       pulse(c, 1.0, 220);                                     // a hard kick in the firing hand...
@@ -26068,6 +26065,89 @@
       g.setIndex(index); g.computeVertexNormals(); g.computeBoundingSphere();
       return { geo: g, centre };
     }
+    // (r118) a baked piece's open cut, sealed: the open rim of the mesh where it was cut (found by welding its seam
+    // vertices and taking the edges only one triangle uses; the loop nearest the joint), filled with a fan of skin so
+    // it's never hollow from any side; a head also gets a short neck built out from that rim (tapering a little), sealed
+    // at its end the same way. Returns the new geometry and where the end is (centre, outward normal, radius).
+    function sv3Seal(geo, cut, far, part) {
+      const P = geo.attributes.position, UV = geo.attributes.uv, I = geo.index;
+      if (!I || P.count < 3) return null;
+      const n = P.count, canon = new Int32Array(n), keys = new Map();
+      for (let i = 0; i < n; i++) {
+        const k = Math.round(P.getX(i) * 2e4) + ',' + Math.round(P.getY(i) * 2e4) + ',' + Math.round(P.getZ(i) * 2e4);
+        const c = keys.get(k); if (c === undefined) { keys.set(k, i); canon[i] = i; } else canon[i] = c;
+      }
+      const ek = (a, b) => (a < b ? a * 1048576 + b : b * 1048576 + a);
+      const count = new Map(), T = I.count / 3;
+      for (let t = 0; t < T; t++) for (let e = 0; e < 3; e++) {
+        const a = canon[I.getX(t * 3 + e)], b = canon[I.getX(t * 3 + (e + 1) % 3)];
+        if (a === b) continue;
+        const k = ek(a, b); count.set(k, (count.get(k) || 0) + 1);
+      }
+      // the open rim: directed as the triangles run (a -> b), keyed by where each edge starts
+      const next = new Map();
+      for (let t = 0; t < T; t++) for (let e = 0; e < 3; e++) {
+        const ia = I.getX(t * 3 + e), ib = I.getX(t * 3 + (e + 1) % 3), a = canon[ia], b = canon[ib];
+        if (a === b || count.get(ek(a, b)) !== 1) continue;
+        if (!next.has(a)) next.set(a, []);
+        next.get(a).push({ a, b, ia, ib, used: false });
+      }
+      const loops = [];
+      for (const list of next.values()) for (const e0 of list) {
+        if (e0.used) continue;
+        const loop = []; let e = e0, guard = 0;
+        while (e && !e.used && guard++ < 20000) {
+          e.used = true; loop.push(e);
+          if (e.b === e0.a) break;
+          const L = next.get(e.b); e = L ? L.find((x) => !x.used) : null;
+        }
+        if (loop.length >= 3 && loop[loop.length - 1].b === e0.a) loops.push(loop);
+      }
+      if (!loops.length) return null;
+      // the cut's own rim: the loop whose centre is nearest the joint
+      const _v = new THREE.Vector3(), cen = (loop) => { const c = new THREE.Vector3(); for (const e of loop) c.add(_v.fromBufferAttribute(P, e.ia)); return c.multiplyScalar(1 / loop.length); };
+      let best = null, bd = Infinity, bc = null;
+      for (const loop of loops) { const c = cen(loop), d = c.distanceToSquared(cut); if (d < bd) { bd = d; best = loop; bc = c; } }
+      const C = bc, N = new THREE.Vector3();
+      for (const e of best) {                                                   // (Newell: the rim's own plane)
+        const p = _v.fromBufferAttribute(P, e.ia), qx = P.getX(e.ib), qy = P.getY(e.ib), qz = P.getZ(e.ib);
+        N.x += (p.y - qy) * (p.z + qz); N.y += (p.z - qz) * (p.x + qx); N.z += (p.x - qx) * (p.y + qy);
+      }
+      if (N.lengthSq() < 1e-14) N.subVectors(C, far);
+      N.normalize(); if (N.dot(_v.subVectors(C, far)) < 0) N.negate();        // (outward: away from the far end)
+      let R = 0; for (const e of best) R += _v.fromBufferAttribute(P, e.ia).distanceTo(C); R /= best.length;
+      // the new geometry: everything that was there, then the neck's ring and the seal
+      const pos = Array.from(P.array), uv = UV ? Array.from(UV.array) : null, idx = Array.from(I.array);
+      const add = (p, u, w) => { pos.push(p.x, p.y, p.z); if (uv) uv.push(u, w); return pos.length / 3 - 1; };
+      const uvOf = (i) => (UV ? [UV.getX(i), UV.getY(i)] : [0, 0]);
+      let rim = best.map((e) => ({ ia: e.ia, ib: e.ib })), endC = C.clone(), endR = R;
+      if (part === 'H') {
+        // the neck: the rim carried out along the outward normal, narrowing a touch
+        const L = THREE.MathUtils.clamp(R * 0.75, 0.015, 0.06), taper = 0.9;
+        const ring = new Map();
+        const ringOf = (i) => {
+          if (ring.has(i)) return ring.get(i);
+          const p = new THREE.Vector3().fromBufferAttribute(P, i), q = p.sub(C).multiplyScalar(taper).add(C).addScaledVector(N, L);
+          const [u, w] = uvOf(i), k = add(q, u, w); ring.set(i, k); return k;
+        };
+        const nr = [];
+        for (const e of rim) {
+          const a2 = ringOf(e.ia), b2 = ringOf(e.ib);
+          idx.push(e.ib, e.ia, a2, e.ib, a2, b2);                              // (the wall: continuing the skin outwards)
+          nr.push({ ia: a2, ib: b2 });
+        }
+        rim = nr; endC = C.clone().addScaledVector(N, L); endR = R * taper;
+      }
+      // the seal: a fan over the end's rim, facing out (each rim edge taken the other way round, as its neighbour does)
+      let su = 0, sv = 0; for (const e of rim) { su += uv ? uv[e.ia * 2] : 0; sv += uv ? uv[e.ia * 2 + 1] : 0; }
+      const ci = add(endC, su / rim.length, sv / rim.length);
+      for (const e of rim) idx.push(e.ib, e.ia, ci);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+      return { geo: g, endC, endN: N.clone(), endR };
+    }
     function sv3BakedPiece(r, part) {
       const inst = r ? r.rig : (survivorRig && survivorRig.local);
       if (!inst || !inst.mesh || !inst.bones) return null;
@@ -26093,12 +26173,25 @@
       ds.sort((a, b) => a - b);
       const rad = THREE.MathUtils.clamp(ds[(ds.length / 2) | 0] || 0.04, part === 'H' ? 0.06 : 0.03, part === 'H' ? 0.12 : 0.07);
       g.userData.cut = cut; g.userData.dmxFar = far; g.userData.dmxR = rad; g.userData.ropes = [];
+      // (r118) the cut sealed (a head with its neck built on), and the cap of insides centred on the real end of it
+      let sealed = null;
+      try { sealed = sv3Seal(bk.geo, cut, far, part); } catch (e) { console.warn('[Dismember] seal', e); }
+      if (sealed) { bk.geo.dispose(); mesh.geometry = sealed.geo; bk.geo = sealed.geo; mat.side = THREE.DoubleSide; }
       // the clean cap on the cut end (sized to the joint)
       const toFar = far.clone().sub(cut).normalize();
       const cap = dmxCap(part === 'H');
-      cap.position.copy(cut).addScaledVector(toFar, 0.008);
-      cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), toFar.clone().negate());
-      cap.scale.setScalar(Math.min(SV3_SOCK_R[part], rad * 1.15));
+      if (sealed) {
+        cap.position.copy(sealed.endC).addScaledVector(sealed.endN, 0.0025);
+        cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), sealed.endN);
+        cap.scale.setScalar(THREE.MathUtils.clamp(sealed.endR * 0.97, 0.015, 0.14));
+        // (the neck's vertebra and marrow: centred in the neck, where they belong on a cut head)
+        if (part === 'H') { cap.userData.bone.position.set(0, 0.012, 0); cap.userData.marrow.position.set(0, 0.02, 0); }
+        g.userData.cut = sealed.endC.clone();
+      } else {
+        cap.position.copy(cut).addScaledVector(toFar, 0.008);
+        cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), toFar.clone().negate());
+        cap.scale.setScalar(Math.min(SV3_SOCK_R[part], rad * 1.15));
+      }
       g.add(cap); g.userData.dmxCap = cap;
       return g;
     }
@@ -29240,7 +29333,10 @@
     const MON_GLB_EYE = SPAWN_HEAD_HEIGHT * MON_EYE_RATIO;
     const MON_GLB_CAP = MON_GLB_EYE / MON_EYE_FRAC;
     const monCapFor = (map) => (map === 'hallowcreek' ? JK_HEIGHT : MON_GLB_CAP);
-    const monEyeFor = (map) => (map === 'hallowcreek' ? (shapeReady() ? shapeEyeHeight() : HC_MON_EYE) : MON_GLB_EYE);
+    // (r118: as THE SHAPE on any map, your eyes are his own eyes at his full height (about 1.4x a survivor), so he
+    // stands tall instead of bowing down to the floor under eyes set for the shorter monster.glb)
+    const monShapeSkin = () => { try { return MONSTER_SKIN.v === 'shape'; } catch (e) { return false; } };
+    const monEyeFor = (map) => (map === 'hallowcreek' || (monShapeSkin() && shapeReady()) ? (shapeReady() ? shapeEyeHeight() : HC_MON_EYE) : MON_GLB_EYE);
     // your eyes: lifted to the monster's eyes (the same lift as before, to its new height)
     updateMonLift = function (dt) {
       if (monLift.parent !== playerRig) { playerRig.add(monLift); monLift.position.set(0, 0, 0); monLift.rotation.set(0, 0, 0); monLift.scale.set(1, 1, 1); }
@@ -29376,7 +29472,7 @@
     const SHAPE_GLB_URL = './shape.glb';
     const SHAPE_EYE_MODEL = new THREE.Vector3(-0.046, 0.33, 0.0);       // (measured: just behind the mask's eye holes)
     const SHAPE_FIST_MODEL = { L: new THREE.Vector3(0.812, -0.357, 0.266), R: new THREE.Vector3(-0.826, -0.377, 0.266) };   // (measured: fist centres)
-    const SHAPE_SHOULDER_MAX = 1.3, SHAPE_ELBOW_MAX = 1.7, SHAPE_ROLL_MAX = 0.9, SHAPE_HEAD_MAX = 0.9, SHAPE_MIDLINE = 0.05;   // (r98: tighter: the sleeves bend, never spike)
+    const SHAPE_SHOULDER_MAX = 55 * Math.PI / 180, SHAPE_ELBOW_MAX = 1.7, SHAPE_ROLL_MAX = 0.9, SHAPE_HEAD_MAX = 0.9, SHAPE_MIDLINE = 0.05;   // (r98: tighter: the sleeves bend, never spike; r118: the shoulder within +-55 degrees of rest)
     const SHAPE_REAR = 0.1;                 // (r98: he stands reared up on his knuckles: his hem this far (fraction of his height) off the floor)
     const SHAPE = { ready: false, failed: false, src: null, height: 1, minY: 0, cx: 0, cz: 0, fpGeo: null, status: { el: null, text: '', kind: 'wait' } };
     function shapeReady() { return !!(shapeReady.ok); }                  // (hoisted: Jack's module asks)
@@ -30316,6 +30412,11 @@
     //  - His Head turns within a real neck's limits, measured against his body: pitch +-0.55, yaw +-0.95, roll +-0.30
     //    rad, eased so it turns smoothly instead of snapping or twisting sideways.
     // =====================================================================
+    // (r118) his own rigged arms are back: shape.glb's LeftArm / LeftForeArm / LeftHand and RightArm / RightForeArm /
+    // RightHand are kept on the coverall and solved onto the fists (X44's solver, the shoulder clamped to +-55 degrees,
+    // the hips and every leg bone locked rigid); nothing is cut off and no stand-in arms are built. Only the head
+    // limit below still applies. Set to false to go back to the r101 stand-in gorilla arms.
+    const SHAPE_RIGGED_ARMS = true;
     const SHAPE_ARM_BONES = /^(Left|Right)(Shoulder|Arm|ForeArm|Hand|Leg|Foot|ToeBase|Toe_End)$/;
     const SHAPE_HEAD_LIM = { pitch: 0.55, yaw: 0.95, roll: 0.30 };
     const shapeArmMat = new THREE.MeshStandardMaterial({ color: 0x2b3240, roughness: 0.88, metalness: 0.0 });      // the coverall: dark charcoal blue
@@ -30375,10 +30476,29 @@
       console.log('[ShapeGLB] arms taken off the coverall: ' + ((I.count - keep.length) / 3) + ' triangles; shoulder sockets: L ' + sock.L.m + ' rim verts r ' + sock.L.r.toFixed(3) + ', R ' + sock.R.m + ' rim verts r ' + sock.R.r.toFixed(3));
       return sock;
     }
+    // (r118) the copy your own eyes see as THE SHAPE: only his arms (upper arm, forearm, fist, and the leg bones the
+    // auto-rigger put on them), never the head, neck or torso; the full body stays for the mirror and everyone else
+    function shapeArmsOnlyGeometry(skinned) {
+      const g = skinned.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, I = g.index;
+      const bones = skinned.skeleton.bones, arm = bones.map((b) => /^(Left|Right)(Arm|ForeArm|Hand|Leg|Foot|ToeBase|Toe_End)$/.test(b.name));
+      const n = P.count, isArm = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { let w = 0; for (let c = 0; c < 4; c++) { const j = SI.getComponent(i, c), wt = SW.getComponent(i, c); if (wt > 0 && arm[j]) w += wt; } isArm[i] = w > 0.5 ? 1 : 0; }
+      const out = [];
+      if (I) { for (let k = 0; k < I.count; k += 3) { const a = I.getX(k), b = I.getX(k + 1), c = I.getX(k + 2); if (isArm[a] && isArm[b] && isArm[c]) out.push(a, b, c); } }
+      else { for (let k = 0; k < n; k += 3) if (isArm[k] && isArm[k + 1] && isArm[k + 2]) out.push(k, k + 1, k + 2); }
+      const geo = g.clone(); geo.setIndex(out);
+      console.log('[ShapeGLB] first-person arms: ' + (out.length / 3) + ' triangles (head, neck and torso left out)');
+      return geo;
+    }
     {
       const basePrep = shapePrepare;
       shapePrepare = function (gltf) {
         const r = basePrep(gltf);
+        if (SHAPE_RIGGED_ARMS) {                                               // (r118: his own arms stay on)
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          try { SHAPE.fpGeo = shapeArmsOnlyGeometry(sk); } catch (e) { console.warn('[ShapeGLB] arms-only copy', e); }
+          return r;
+        }
         let skinned = null; gltf.scene.traverse((o) => { if (!skinned && o.isSkinnedMesh) skinned = o; });
         const sock = shapeStripArms(skinned);
         // the sockets and arm joints in his own 1-tall frame (as shapeInstance places the model)
@@ -30480,7 +30600,7 @@
       const baseInst = shapeInstance;
       shapeInstance = function (firstPerson) {
         const I = baseInst(firstPerson);
-        try { shapeBuildArms(I); } catch (e) { console.warn('[ShapeGLB] new arms', e); }
+        if (!SHAPE_RIGGED_ARMS) try { shapeBuildArms(I); } catch (e) { console.warn('[ShapeGLB] new arms', e); }
         return I;
       };
     }
@@ -30491,7 +30611,9 @@
       _saD.subVectors(b, a); const l = _saD.length(); if (l < 1e-6) return;
       mesh.position.copy(a); mesh.quaternion.setFromUnitVectors(_saY, _saD.multiplyScalar(1 / l)); mesh.scale.set(1, l, 1);
     }
+    const shapeArmRigged = shapeArm;                                          // (r118: X44's solver on his own arm bones)
     shapeArm = function (Sx, sd, target, upW) {
+      if (SHAPE_RIGGED_ARMS || !Sx.newArms) return shapeArmRigged(Sx, sd, target, upW);
       const A = Sx.newArms && Sx.newArms[sd]; if (!A) return;
       Sx.root.updateMatrixWorld(true);
       const T = Sx.root.worldToLocal(_saT.copy(target));                      // (his own frame: 1 tall, +Z his front)
@@ -31953,8 +32075,23 @@
     //  (the model's own hands are left out of its mesh; see survivorRigFrom)
     // =====================================================================
     const FH = { mat: null, geo: { L: null, R: null } };
+    // (r118) a hand held right up against the flashlight gets so much light that even dark skin goes to white: the
+    // light a hand gives back is eased off smoothly above a dim level (Reinhard, per hand material only), so it stays
+    // dark charcoal-brown however close the torch is, and looks exactly as before in ordinary light
+    const HAND_GLARE_KNEE = 0.3;
+    function handNoGlare(m) {
+      if (!m || m.userData.noGlare) return m;
+      m.userData.noGlare = true;
+      m.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+          'outgoingLight = outgoingLight / (vec3(1.0) + outgoingLight / ' + HAND_GLARE_KNEE.toFixed(3) + ');\n#include <opaque_fragment>');
+      };
+      m.customProgramCacheKey = () => 'handNoGlare';
+      m.needsUpdate = true;
+      return m;
+    }
     function fhMaterial() {
-      if (!FH.mat) FH.mat = new THREE.MeshStandardMaterial({ color: 0x2b1e16, roughness: 0.92, metalness: 0.0, emissive: 0x000000, flatShading: true });   // (r116: matte dark charcoal-brown: the flashlight never blows it out to white)
+      if (!FH.mat) FH.mat = handNoGlare(new THREE.MeshStandardMaterial({ color: 0x2b1e16, roughness: 0.92, metalness: 0.0, emissive: 0x000000, flatShading: true }));   // (r116: matte dark charcoal-brown: the flashlight never blows it out to white)
       return FH.mat;
     }
     // the shape, in the controller's grip frame (fingers -Y, wrist +Y, thumb -Z, back of the hand +X for the right hand;
@@ -32075,7 +32212,7 @@
       const u = foreR * (isFinite(worldR) && worldR > 0.027 ? 0.027 / worldR : 1);
       let mat = fhMaterial();
       const src = Array.isArray(material) ? material[0] : material;
-      if (src && src.clippingPlanes && src.clippingPlanes.length) { mat = mat.clone(); mat.clippingPlanes = src.clippingPlanes; mat.clipShadows = false; }   // (a cut half: the hands are cut with it)
+      if (src && src.clippingPlanes && src.clippingPlanes.length) { mat = handNoGlare(mat.clone()); mat.clippingPlanes = src.clippingPlanes; mat.clipShadows = false; }   // (a cut half: the hands are cut with it)
       inst.fh = {};
       for (const side of ['L', 'R']) {
         const A = inst.bones[side]; if (!A || !A.h) continue;
@@ -32206,7 +32343,7 @@
       return [r, g, b];
     }
     function hgPaintSkin(colC, bumpC) {
-      const S = colC.width, [r0, g0, b0] = [0x2b, 0x1e, 0x16];               // (r117: the base is always matte dark charcoal-brown #2b1e16)
+      const S = colC.width, [r0, g0, b0] = [248, 248, 248];                  // (r118: a light grain only: the colour #2b1e16 is the material's own)
       const g = colC.getContext('2d'), h = bumpC.getContext('2d');
       const col = (k, a = 1) => `rgba(${Math.max(0, Math.min(255, r0 * k)) | 0},${Math.max(0, Math.min(255, g0 * k)) | 0},${Math.max(0, Math.min(255, b0 * k)) | 0},${a})`;
       g.fillStyle = col(1); g.fillRect(0, 0, S, S);
@@ -32247,7 +32384,7 @@
       HG.tex = { colC, bumpC, map, bump };
       // (r117: hand.glb's grey __DEFAULT material replaced by this: the painted skin on its TEXCOORD_0, a subtle grain
       // in the bump, fully matte, nothing emissive, double-sided so the mirrored right hand never turns inside out)
-      HG.mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map, bumpMap: bump, bumpScale: 0.35, roughness: 0.92, metalness: 0.0, emissive: 0x000000, side: THREE.DoubleSide });
+      HG.mat = handNoGlare(new THREE.MeshStandardMaterial({ color: 0x2b1e16, map, bumpMap: bump, bumpScale: 0.35, roughness: 0.92, metalness: 0.0, emissive: 0x000000, side: THREE.DoubleSide }));   // (r118: #2b1e16 itself, the map only adds grain: dark even if the texture never arrives)
       return HG.mat;
     }
     function hgRepaint() {                                                   // (survivor.glb's texture arrived: its colour)
@@ -32362,7 +32499,7 @@
     // every hand made from now on comes from hand.glb (once it's in)
     function hgMatFor(mat) {
       const base = hgMaterial();
-      if (mat && mat !== FH.mat && mat.clippingPlanes && mat.clippingPlanes.length) { const m = base.clone(); m.clippingPlanes = mat.clippingPlanes; m.clipShadows = false; return m; }
+      if (mat && mat !== FH.mat && mat.clippingPlanes && mat.clippingPlanes.length) { const m = handNoGlare(base.clone()); m.clippingPlanes = mat.clippingPlanes; m.clipShadows = false; return m; }
       return base;
     }
     {
@@ -32462,11 +32599,13 @@
     // ---------- the live mirror: the room drawn again from a reflected camera into a texture, every frame it's seen ----------
     // (the reflected camera sees the default layer, layer 1 and the full-body layer your own eyes never draw, so the
     // mirror shows your whole body and head; the arms-only copy your eyes see is left out so nothing is doubled)
+    const MIRROR_EVERY = 3, MIRROR_RANGE = 10, MIRROR_FACING = 0.1, MIRROR_NEAR = 0.05, MIRROR_FAR = 40;
     function devMakeMirror(w, h) {
       // (r114) 512 x 512, one per eye (each eye keeps its own reflection, so the two never disagree), each redrawn
       // every 2nd frame, and not at all while you're facing away from the mirror
-      // (r116: 768 x 768 with linear filtering, sharp; redrawn only while the mirror is inside the eye's view, every 2nd frame)
-      const mkRT = () => new THREE.WebGLRenderTarget(768, 768, { samples: 2, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+      // (r118: 512 x 512 with linear filtering, redrawn once every 3 frames, and only while you're within 10 m of it and
+      // facing it; the reflected camera has its own near / far planes, so walking past it never lags or flickers)
+      const mkRT = () => new THREE.WebGLRenderTarget(512, 512, { samples: 2, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
       const eyes = [{ rt: mkRT(), tm: new THREE.Matrix4(), ok: false }, { rt: mkRT(), tm: new THREE.Matrix4(), ok: false }];
       const rt = eyes[0].rt;
       const textureMatrix = new THREE.Matrix4();
@@ -32514,14 +32653,14 @@
         // (r115: read straight from the eye's matrixWorld: asking an XR eye camera for its world quaternion recomputes
         // its matrixWorld without the rig, which pointed the reflection out of the room and turned the mirror black)
         _rot.extractRotation(camera_.matrixWorld);
-        _fw.set(0, 0, -1).applyMatrix4(_rot).normalize(); if (_fw.dot(_n) > 0.35 && E.ok) return;
-        // (r116: and only when the mirror is inside this eye's forward view frustum)
-        _pv.multiplyMatrices(camera_.projectionMatrix, _pv.copy(camera_.matrixWorld).invert());
-        _frus.setFromProjectionMatrix(_pv);
-        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-        if (E.ok && !_frus.intersectsObject(mesh)) return;
-        // every 2nd frame (each eye on the same frames)
-        if (E.ok && (frame & 1) === 1) return;
+        _fw.set(0, 0, -1).applyMatrix4(_rot).normalize();
+        // (r118) only within 10 m of it, facing towards it (forward . to-the-mirror > 0.1), and never with your eye almost
+        // in its plane (where the reflected view degenerates): otherwise the last picture stays
+        const dist = _view.length();
+        if (E.ok && (dist > MIRROR_RANGE || _fw.dot(_tgt.copy(_view).normalize()) <= MIRROR_FACING)) return;
+        if (E.ok && -_view.dot(_n) < 0.04) return;
+        // once every 3 frames (each eye on the same frames)
+        if (E.ok && frame % MIRROR_EVERY !== 0) return;
         const textureMatrix = E.tm, rt = E.rt;
         _view.reflect(_n).negate().add(_rp);
         _rot.extractRotation(camera_.matrixWorld);
@@ -32530,9 +32669,15 @@
         cam.position.copy(_view);
         cam.up.set(0, 1, 0).applyMatrix4(_rot).reflect(_n);
         cam.lookAt(_tgt);
-        cam.far = camera_.far;
         cam.updateMatrixWorld();
-        cam.projectionMatrix.copy(camera_.projectionMatrix);
+        // (r118) its own projection: the eye's field of view (read from the eye's matrix, asymmetric as it is), with a
+        // near plane of 5 cm and a far plane of 40 m (the room is 10 m across), not the headset's own planes
+        {
+          const pe = camera_.projectionMatrix.elements, n = MIRROR_NEAR, f = MIRROR_FAR;
+          const r = n * (1 + pe[8]) / pe[0], l = n * (pe[8] - 1) / pe[0], t = n * (1 + pe[9]) / pe[5], b = n * (pe[9] - 1) / pe[5];
+          cam.near = n; cam.far = f;
+          cam.projectionMatrix.makePerspective(l, r, t, b, n, f);
+        }
         textureMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
         textureMatrix.multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(mesh.matrixWorld);
         // the mirror's own plane is the near plane (nothing behind the wall gets into the reflection)
@@ -32546,6 +32691,8 @@
         busy = true; mesh.visible = false;
         // (r116: the first-person arms your eyes see as THE SHAPE stay out of the reflection: it shows his whole body)
         let sfpV = false; try { if (SFP.root) { sfpV = SFP.root.visible; SFP.root.visible = false; } } catch (e2) { }
+        // (r118: and so do THE SHAPE's arms-only copy: his whole body, arms included, is already in the reflection)
+        let fpS = null, fpV = false; try { fpS = shapeCopies.me && shapeCopies.me.fp; if (fpS) { fpV = fpS.visible; fpS.visible = false; } } catch (e2) { fpS = null; }
         const rt0 = renderer_.getRenderTarget(), xr0 = renderer_.xr.enabled, sh0 = renderer_.shadowMap.autoUpdate;
         try {
           renderer_.xr.enabled = false; renderer_.shadowMap.autoUpdate = false;
@@ -32560,6 +32707,7 @@
           if (camera_.viewport !== undefined) renderer_.state.viewport(camera_.viewport);
           mesh.visible = true; busy = false;
           try { if (SFP.root) SFP.root.visible = sfpV; } catch (e2) { }
+          if (fpS) fpS.visible = fpV;
         }
       };
       return { mesh, rt, cam };
@@ -33329,15 +33477,17 @@
     // are you THE SHAPE right now (Hallowcreek's monster, or the one you picked)?
     function sfpActive() {
       try {
+        if (SHAPE_RIGGED_ARMS) return false;                                  // (r118: you see shape.glb's own arms instead)
         return playerRole === 'monster' && !titleActive && !!shapeCopies.me && shapeCopies.me.root.visible && !!monMe;   // (r116: not tied to his body copy being drawn)
       } catch (e) { return false; }
     }
-    // your copy: on the full-body layer only (your eyes never draw it) and in its bind pose
+    // your copy: his whole body (head and torso included) on the full-body layer, which your eyes never draw and the
+    // mirror and everyone else do; (r118) his own arms (the arms-only copy) on layer 0, so your eyes always see them
     function sfpHideCopy(S) {
       if (!S || S.sfpHidden) return;
       S.sfpHidden = true;
-      S.root.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) o.layers.set(SURVIVOR_BODY_LAYER); });
-      if (S.fp) S.fp.visible = false;
+      S.root.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && o !== S.fp) o.layers.set(SURVIVOR_BODY_LAYER); });
+      if (S.fp) { S.fp.visible = SHAPE_RIGGED_ARMS; S.fp.layers.set(0); }
     }
     {
       const baseFollowSfp = shapeFollow;
@@ -33346,9 +33496,8 @@
         try {
           if (S && S === shapeCopies.me) {
             sfpHideCopy(S);
-            // (every bone of your copy straight back to its bind pose: nothing of it is ever turned)
-            for (const b of Object.values(S.byName)) if (b.userData.rest) b.quaternion.copy(b.userData.rest.q);
-            S.root.updateMatrixWorld(true);
+            // (r115 put every bone of your copy back in its bind pose; r118: only without his own arms, which now move)
+            if (!SHAPE_RIGGED_ARMS) { for (const b of Object.values(S.byName)) if (b.userData.rest) b.quaternion.copy(b.userData.rest.q); S.root.updateMatrixWorld(true); }
           }
         } catch (e) { }
         return r;
