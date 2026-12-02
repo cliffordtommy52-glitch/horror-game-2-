@@ -6323,6 +6323,10 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'NEW', date: '02/12/26', title: 'HAND.GLB SURVIVOR HANDS',
+        text: "Survivors (you and everyone else) now have hand.glb hands: 16 cm long, the right one a mirrored copy of the left, in matte dark charcoal-brown skin with a fine grain that the flashlight can't wash out. Trigger curls the inner finger, Grip the outer one, X / A the thumb, and the wrist chains and charms sit just behind them. Without hand.glb next to the page, the faceted hands stay." },
+      { tag: 'NEW', date: '01/12/26', title: 'DEV ROOM: DISMEMBER THE DUMMIES',
+        text: "As the monster, a machete or kitchen knife hit on a test dummy's arm or head cuts it off, and the pieces fly and bleed on the floor. The dummy's limbs grow back when it resets. Also: matte dark survivor hands that the flashlight no longer turns white, THE SHAPE's arms and hands always in view, fingers that close tight round the blade on Grip, a monster eye height 1.3x a survivor's, and a smoother dev room with a sharper mirror." },
       { tag: 'FIX', date: '01/12/26', title: 'CLEANER HANDS, SHAPE VIEW & DEV ROOM',
         text: "No VOICE CHAT ON / MONSTER GLB: LOADED banners at startup. As THE SHAPE you no longer see his model from inside: your own coverall arms and pale hands sit on your controllers instead. Holding Grip closes the monster's whole hand round the machete or knife, and letting go drops it to the floor. Dev room: the mirror works again, no orange cubes, nothing disappears. Survivors get clean dark-brown three-fingered hands." },
       { tag: 'FIX', date: '01/12/26', title: 'MONSTER PICK & DEV ROOM FIXES',
@@ -24118,7 +24122,7 @@
           const b = byName[file + 'Hand' + f + k]; if (!b) continue;
           const grp = f === 'Thumb' ? 'thumb' : (f === 'Index' || f === 'Middle') ? 'trig' : 'grip';
           const axis = f === 'Thumb' ? ax.thumb : grp === 'trig' ? ax.index : ax.ring;
-          inst.fingers[sd].push({ b, grp, axis: axis.clone().normalize(), ang: f === 'Thumb' ? 0.6 : 0.95 });   // (inward only, one axis; r115: closes right round the handle)
+          inst.fingers[sd].push({ b, grp, axis: axis.clone().normalize(), ang: f === 'Thumb' ? 0.6 : 0.85 });   // (inward only, one axis; r116: 0.85 rad a joint, tight round the handle)
         }
       }
       return inst;
@@ -24365,7 +24369,7 @@
         for (const g of ['trig', 'grip', 'thumb']) S[g] += (THREE.MathUtils.clamp(+T[g] || 0, 0, 1) - S[g]) * Math.min(1, (dt || 0.016) * 14);
         for (const F of inst.fingers[sd]) {
           const r = F.b.userData.rest; if (!r) continue;
-          F.b.quaternion.copy(r.q).multiply(_mcQ.setFromAxisAngle(F.axis, THREE.MathUtils.clamp(F.ang * S[F.grp], 0, 0.95)));
+          F.b.quaternion.copy(r.q).multiply(_mcQ.setFromAxisAngle(F.axis, THREE.MathUtils.clamp(F.ang * S[F.grp], 0, 0.85)));
         }
       }
     }
@@ -29230,9 +29234,13 @@
         // your eyes: lifted to his eyes there (the same lift as before, to a different height)
     // (r98) every map: the monster is about 1.4x a survivor (MON_GLB_CAP: never up into the waiting room's ceiling);
     // Hallowcreek keeps its JK_HEIGHT, and with THE SHAPE loaded your eyes are his, reared up on his knuckles
-    const MON_GLB_CAP = 0.94;
+    // (r116: off Hallowcreek the monster's eyes are 1.3x a survivor's eyes, and its body is sized so its own eyes are
+    // exactly there: properly proportioned next to survivors and the dev room's dummies, not towering over them)
+    const MON_EYE_RATIO = 1.3;
+    const MON_GLB_EYE = SPAWN_HEAD_HEIGHT * MON_EYE_RATIO;
+    const MON_GLB_CAP = MON_GLB_EYE / MON_EYE_FRAC;
     const monCapFor = (map) => (map === 'hallowcreek' ? JK_HEIGHT : MON_GLB_CAP);
-    const monEyeFor = (map) => (map === 'hallowcreek' ? (shapeReady() ? shapeEyeHeight() : HC_MON_EYE) : MON_GLB_CAP * MON_EYE_FRAC);
+    const monEyeFor = (map) => (map === 'hallowcreek' ? (shapeReady() ? shapeEyeHeight() : HC_MON_EYE) : MON_GLB_EYE);
     // your eyes: lifted to the monster's eyes (the same lift as before, to its new height)
     updateMonLift = function (dt) {
       if (monLift.parent !== playerRig) { playerRig.add(monLift); monLift.position.set(0, 0, 0); monLift.rotation.set(0, 0, 0); monLift.scale.set(1, 1, 1); }
@@ -31946,7 +31954,7 @@
     // =====================================================================
     const FH = { mat: null, geo: { L: null, R: null } };
     function fhMaterial() {
-      if (!FH.mat) FH.mat = new THREE.MeshStandardMaterial({ color: 0x3e2b21, roughness: 0.85, metalness: 0.0, flatShading: true });   // (r115: one clean dark brown, no texture smeared over the facets)
+      if (!FH.mat) FH.mat = new THREE.MeshStandardMaterial({ color: 0x2b1e16, roughness: 0.92, metalness: 0.0, emissive: 0x000000, flatShading: true });   // (r116: matte dark charcoal-brown: the flashlight never blows it out to white)
       return FH.mat;
     }
     // the shape, in the controller's grip frame (fingers -Y, wrist +Y, thumb -Z, back of the hand +X for the right hand;
@@ -32152,7 +32160,7 @@
     window.__fh = { FH, make: fhMakeHand, pose: fhPose };
 
     // =====================================================================
-    //  HAND.GLB SURVIVOR HANDS (r109): the survivor's hands are your hand.glb (a left hand; the right hand is the same
+    //  HAND.GLB SURVIVOR HANDS (r109; r117: 0.16 m long, normalized wrist-at-origin / -Z / palm-down, #2b1e16 matte skin): the survivor's hands are your hand.glb (a left hand; the right hand is the same
     //  model mirrored across X), on your own body and every other player's (and every copy of a survivor)
     //  - loaded from ./hand.glb next to the page (cache-busted), sized to the survivor model's wrist / forearm and
     //    pivoted at its wrist, in the controller's grip frame on the model's hand bone (right where the faceted hands
@@ -32169,6 +32177,17 @@
     // =====================================================================
     const HG = { geo: null, bones: null, ready: false, mat: null, insts: [], tex: null };
     const HAND_GLB_URL = './hand.glb';
+    const HG_HAND_LEN = 0.16, HG_HEEL = 0.008;                              // (r117: wrist to fingertip in metres; the heel inside the cuff)
+    const _hgS = new THREE.Vector3();
+    // (r117) hand.glb's hands are built in metres; the holder they sit in is in the model's forearm units, so each one is
+    // scaled by the holder's world size (and mirrored for the right hand) to stay exactly 0.16 m in the world
+    function hgFitScale(H) {
+      if (!H || !H.glb || !H.holder || !H.mesh) return;
+      H.holder.updateWorldMatrix(true, false);
+      const e = H.holder.matrixWorld.elements, sy = Math.hypot(e[4], e[5], e[6]) || 1;
+      const k = 1 / sy, sx = H.mirror ? -k : k;
+      if (Math.abs(H.mesh.scale.y - k) > k * 1e-4 || Math.sign(H.mesh.scale.x) !== Math.sign(sx)) H.mesh.scale.set(sx, k, k);
+    }
     // ---------- the skin ----------
     function hgSkinColour() {
       // survivor.glb's own dark hand skin (the same patch as before), averaged; or its known colour
@@ -32187,7 +32206,7 @@
       return [r, g, b];
     }
     function hgPaintSkin(colC, bumpC) {
-      const S = colC.width, [r0, g0, b0] = hgSkinColour();
+      const S = colC.width, [r0, g0, b0] = [0x2b, 0x1e, 0x16];               // (r117: the base is always matte dark charcoal-brown #2b1e16)
       const g = colC.getContext('2d'), h = bumpC.getContext('2d');
       const col = (k, a = 1) => `rgba(${Math.max(0, Math.min(255, r0 * k)) | 0},${Math.max(0, Math.min(255, g0 * k)) | 0},${Math.max(0, Math.min(255, b0 * k)) | 0},${a})`;
       g.fillStyle = col(1); g.fillRect(0, 0, S, S);
@@ -32226,7 +32245,9 @@
       const map = new THREE.CanvasTexture(colC); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; map.wrapS = map.wrapT = THREE.RepeatWrapping;
       const bump = new THREE.CanvasTexture(bumpC); bump.colorSpace = THREE.NoColorSpace; bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
       HG.tex = { colC, bumpC, map, bump };
-      HG.mat = new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 1.2, roughness: 0.85, metalness: 0.0, side: THREE.DoubleSide });
+      // (r117: hand.glb's grey __DEFAULT material replaced by this: the painted skin on its TEXCOORD_0, a subtle grain
+      // in the bump, fully matte, nothing emissive, double-sided so the mirrored right hand never turns inside out)
+      HG.mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map, bumpMap: bump, bumpScale: 0.35, roughness: 0.92, metalness: 0.0, emissive: 0x000000, side: THREE.DoubleSide });
       return HG.mat;
     }
     function hgRepaint() {                                                   // (survivor.glb's texture arrived: its colour)
@@ -32243,7 +32264,12 @@
       scene.traverse((o) => { if (!src && o.isMesh && o.geometry && o.geometry.attributes.position) src = o; });
       if (!src) throw new Error('hand.glb has no mesh');
       const geo0 = src.geometry.index ? src.geometry.toNonIndexed() : src.geometry.clone();
-      geo0.applyMatrix4(src.matrixWorld);
+      geo0.applyMatrix4(src.matrixWorld);                                     // (its root's 100x scale and turn included)
+      // (r117) in the world hand.glb lies flat: the wrist at +Z, the fingers reaching to -Z, the palm facing down. The
+      // layout below is read with the fingers up +Y (thumb +X, palm -Z), so a hand lying along Z is stood up first: a
+      // quarter turn about X (y <- -z, z <- y), which keeps its true proportions
+      geo0.computeBoundingBox();
+      { const e = geo0.boundingBox.getSize(new THREE.Vector3()); if (e.z > e.y && e.z > e.x) geo0.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2)); }
       geo0.computeBoundingBox();
       const bb = geo0.boundingBox, P = geo0.attributes.position, N = geo0.attributes.normal, n = P.count;
       const minX = bb.min.x, W = bb.max.x - bb.min.x, minY = bb.min.y, H = bb.max.y - bb.min.y;
@@ -32258,7 +32284,10 @@
         if (y > minY + 0.3 * H && y < minY + 0.42 * H && x < thumbX) { if (x < pMin) pMin = x; if (x > pMax) pMax = x; }
         if (y < minY + 0.04 * H) { wz += z; wzn++; zs += x; zn++; }
       }
-      const palmW = Math.max(1e-6, pMax - pMin), k = 2.55 / palmW;
+      const palmW = Math.max(1e-6, pMax - pMin);
+      // (r117) normalized in metres: hand.glb's root ("Cube") carries a 100x scale, already in matrixWorld above, so its
+      // world box gives the real length; the whole hand is scaled to 0.16 m from wrist to fingertip
+      const k = HG_HAND_LEN / Math.max(1e-6, H);
       const pivot = new THREE.Vector3(zn ? zs / zn : (pMin + pMax) / 2, minY, wzn ? wz / wzn : 0);   // the middle of the wrist
       // the joints' depth: the middle of each finger / the thumb at that height
       const meanZ = (test) => { let s = 0, c = 0; for (let i = 0; i < n; i++) if (test(P.getX(i), P.getY(i))) { s += P.getZ(i); c++; } return c ? s / c : 0; };
@@ -32272,9 +32301,12 @@
       oK.x = oM.x = meanX((x, y) => x < splitX && Math.abs(y - knuckleY) < band, splitX - 0.15 * W);
       thumbBase.z = meanZ((x, y) => x > thumbX && y < knuckleY);
       const tJ0 = thumbBase.clone().addScaledVector(thumbDir, 0.3 * thumbLen), tJ1 = thumbBase.clone().addScaledVector(thumbDir, 0.62 * thumbLen);
-      // into the grip frame: x -> -Z, y -> -Y, z -> -X (a turn, not a mirror), scaled to forearm radii, the heel of the
-      // palm 0.3 up inside the end of the forearm
-      const G = (p, out = new THREE.Vector3()) => out.set(-(p.z - pivot.z) * k, -(p.y - pivot.y) * k + 0.3, -(p.x - pivot.x) * k);
+      // (r117) first its normalized pose: the wrist base at (0, 0, 0), the hand reaching forward along -Z, the palm facing
+      // down (-Y), in metres; then that pose turned into the controller's grip frame the hand sits in (fingers -Y, the
+      // back of the hand +X, the thumb -Z: a turn, not a mirror), the heel of the palm 8 mm up inside the cuff
+      const C = (p, out = new THREE.Vector3()) => out.set((p.x - pivot.x) * k, (p.z - pivot.z) * k, -(p.y - pivot.y) * k);
+      const _cn = new THREE.Vector3();
+      const G = (p, out = new THREE.Vector3()) => { C(p, _cn); return out.set(-_cn.y, _cn.z + HG_HEEL, -_cn.x); };
       const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
       const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
       const _p = new THREE.Vector3(), _q = new THREE.Vector3(), w = new Float32Array(7), ord = [0, 1, 2, 3, 4, 5, 6];
@@ -32306,9 +32338,15 @@
       geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
       geo.computeBoundingSphere();
       HG.geo = geo;
+      { // (the normalized pose itself, kept for reference / the tests: wrist at the origin, -Z forward, palm down)
+        const cp = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { C(_p.set(P.getX(i), P.getY(i), P.getZ(i)), _q); cp[i * 3] = _q.x; cp[i * 3 + 1] = _q.y; cp[i * 3 + 2] = _q.z; }
+        const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(cp, 3)); cg.computeBoundingBox();
+        HG.norm = cg;
+      }
       HG.bones = { iK: G(iK), iM: G(iM), oK: G(oK), oM: G(oM), t0: G(tJ0), t1: G(tJ1) };
       HG.ready = true;
-      console.info(`[HandGLB] ready: ${n} vertices, palm ${palmW.toFixed(2)} wide -> 2.55 forearm radii (x${k.toFixed(3)})`);
+      console.info(`[HandGLB] ready: ${n} vertices, ${H.toFixed(2)} long in the file (its 100x root included) -> ${HG_HAND_LEN} m (x${k.toFixed(5)}), palm ${(palmW * k * 100).toFixed(1)} cm wide`);
     }
     // one hand from hand.glb (the left hand as modelled; the right hand mirrored across X)
     function hgMakeHand(mirror, mat) {
@@ -32317,9 +32355,9 @@
       const i0 = mk(root, B.iK), i1 = mk(i0, B.iM, B.iK), o0 = mk(root, B.oK), o1 = mk(o0, B.oM, B.oK), t0 = mk(root, B.t0), t1 = mk(t0, B.t1, B.t0);
       const mesh = new THREE.SkinnedMesh(HG.geo, mat);
       mesh.add(root); mesh.frustumCulled = false; mesh.castShadow = false; mesh.userData.fhHand = true; mesh.userData.kcSkip = true; mesh.raycast = () => { };
-      if (!mirror) mesh.scale.x = -Math.abs(mesh.scale.x);                    // the right hand: hand.glb mirrored across X
+      if (!mirror) mesh.scale.x = -Math.abs(mesh.scale.x);                    // the right hand: a clone of hand.glb mirrored across X
       // (side -1: the bones turn as on the left hand; the mirror carries the right hand's the other way)
-      return { mesh, bones: [root, i0, i1, o0, o1, t0, t1], side: -1, inner: [i0, i1], outer: [o0, o1], thumb: [t0, t1], c: [0, 0, 0], glb: true };
+      return { mesh, bones: [root, i0, i1, o0, o1, t0, t1], side: -1, inner: [i0, i1], outer: [o0, o1], thumb: [t0, t1], c: [0, 0, 0], glb: true, mirror: !mirror };
     }
     // every hand made from now on comes from hand.glb (once it's in)
     function hgMatFor(mat) {
@@ -32336,7 +32374,10 @@
       const baseAttachHG = fhAttach;
       fhAttach = function (inst, material) {
         const out = baseAttachHG(inst, material);
-        if (inst && inst.fh) { HG.insts.push(new WeakRef(inst)); if (HG.insts.length > 200) HG.insts = HG.insts.filter((r) => r.deref()); }
+        if (inst && inst.fh) {
+          HG.insts.push(new WeakRef(inst)); if (HG.insts.length > 200) HG.insts = HG.insts.filter((r) => r.deref());
+          for (const side of ['L', 'R']) try { hgFitScale(inst.fh[side]); } catch (e) { }   // (r117: 0.16 m in the world)
+        }
         return out;
       };
     }
@@ -32353,9 +32394,9 @@
           N.mesh.layers.mask = H.mesh.layers.mask;
           holder.remove(H.mesh);
           holder.add(N.mesh);
+          N.holder = holder; hgFitScale(N);
           holder.updateMatrixWorld(true);
           N.mesh.bind(new THREE.Skeleton(N.bones));
-          N.holder = holder;
           try { fhPose(N, H.lastCurl || [0, 0, 0]); } catch (e) { }
           inst.fh[side] = N;
         }
@@ -32365,7 +32406,11 @@
     // (the last curl each hand was given, so a swapped hand keeps its fingers where they were)
     {
       const basePoseHG = fhPose;
-      fhPose = function (H, curl) { H.lastCurl = curl ? [curl[0] || 0, curl[1] || 0, curl[2] || 0] : H.lastCurl; return basePoseHG(H, curl); };
+      fhPose = function (H, curl) {
+        H.lastCurl = curl ? [curl[0] || 0, curl[1] || 0, curl[2] || 0] : H.lastCurl;
+        try { hgFitScale(H); } catch (e) { }                                 // (r117: always 0.16 m, whatever the body's size)
+        return basePoseHG(H, curl);
+      };
     }
     // survivor.glb's texture arrived after the skin was painted: paint it again in its colour
     {
@@ -32379,6 +32424,7 @@
       console.info(`[HandGLB] loading ${new URL(url, window.location.href).href} ...`);
       loader.load(url, (gltf) => {
         try {
+          if (!gltf || !gltf.scene) throw new Error('hand.glb has no scene');
           if (gltf.animations && gltf.animations.length > 0) console.info(`[HandGLB] ${gltf.animations.length} animation(s) in the file (not used: the fingers are driven by your buttons)`);
           gltf.scene.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } });
           hgMaterial();
@@ -32419,7 +32465,8 @@
     function devMakeMirror(w, h) {
       // (r114) 512 x 512, one per eye (each eye keeps its own reflection, so the two never disagree), each redrawn
       // every 2nd frame, and not at all while you're facing away from the mirror
-      const mkRT = () => new THREE.WebGLRenderTarget(512, 512, { samples: 2, type: THREE.HalfFloatType });
+      // (r116: 768 x 768 with linear filtering, sharp; redrawn only while the mirror is inside the eye's view, every 2nd frame)
+      const mkRT = () => new THREE.WebGLRenderTarget(768, 768, { samples: 2, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
       const eyes = [{ rt: mkRT(), tm: new THREE.Matrix4(), ok: false }, { rt: mkRT(), tm: new THREE.Matrix4(), ok: false }];
       const rt = eyes[0].rt;
       const textureMatrix = new THREE.Matrix4();
@@ -32448,7 +32495,7 @@
       const _q4 = new THREE.Quaternion(), _rp = new THREE.Vector3(), _cp = new THREE.Vector3(), _rot = new THREE.Matrix4(), _n = new THREE.Vector3(), _view = new THREE.Vector3(),
             _look = new THREE.Vector3(), _tgt = new THREE.Vector3(), _plane = new THREE.Plane(), _clip = new THREE.Vector4(), _q = new THREE.Vector4();
       let busy = false, frame = 0, lastFrameT = -1;
-      const _fw = new THREE.Vector3();
+      const _fw = new THREE.Vector3(), _frus = new THREE.Frustum(), _pv = new THREE.Matrix4();
       mesh.onBeforeRender = function (renderer_, scene_, camera_) {
         if (busy || !DEVR.inRoom) return;
         // which eye this is (the desktop view counts as the left)
@@ -32468,6 +32515,11 @@
         // its matrixWorld without the rig, which pointed the reflection out of the room and turned the mirror black)
         _rot.extractRotation(camera_.matrixWorld);
         _fw.set(0, 0, -1).applyMatrix4(_rot).normalize(); if (_fw.dot(_n) > 0.35 && E.ok) return;
+        // (r116: and only when the mirror is inside this eye's forward view frustum)
+        _pv.multiplyMatrices(camera_.projectionMatrix, _pv.copy(camera_.matrixWorld).invert());
+        _frus.setFromProjectionMatrix(_pv);
+        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+        if (E.ok && !_frus.intersectsObject(mesh)) return;
         // every 2nd frame (each eye on the same frames)
         if (E.ok && (frame & 1) === 1) return;
         const textureMatrix = E.tm, rt = E.rt;
@@ -32492,6 +32544,8 @@
         e[2] = _clip.x; e[6] = _clip.y; e[10] = _clip.z + 1 - 0.003; e[14] = _clip.w;
         cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
         busy = true; mesh.visible = false;
+        // (r116: the first-person arms your eyes see as THE SHAPE stay out of the reflection: it shows his whole body)
+        let sfpV = false; try { if (SFP.root) { sfpV = SFP.root.visible; SFP.root.visible = false; } } catch (e2) { }
         const rt0 = renderer_.getRenderTarget(), xr0 = renderer_.xr.enabled, sh0 = renderer_.shadowMap.autoUpdate;
         try {
           renderer_.xr.enabled = false; renderer_.shadowMap.autoUpdate = false;
@@ -32505,6 +32559,7 @@
           renderer_.setRenderTarget(rt0);
           if (camera_.viewport !== undefined) renderer_.state.viewport(camera_.viewport);
           mesh.visible = true; busy = false;
+          try { if (SFP.root) SFP.root.visible = sfpV; } catch (e2) { }
         }
       };
       return { mesh, rt, cam };
@@ -32547,8 +32602,7 @@
         const p = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.9).rotateX(Math.PI / 2), panelMat); p.position.set(R.x + x, R.h - 0.005, R.z + z); g.add(p);
         box(trimMat2, R.x + x, R.h + 0.005, R.z + z, 2.3, 0.02, 1.0);
       }
-      // the overhead light (the lantern light pool lights whichever of these is nearest you)
-      for (const [x, z] of [[0, -1.5], [0, 2.0]]) lightSources.push({ x: R.x + x, y: R.h - 0.3, z: R.z + z, color: 0xfff4e4, intensity: 30, distance: 14, weight: 8 });
+      // (r116: no point lights in here any more: one HemisphereLight and one shadowless DirectionalLight light the room)
       // the solid parts: floor, walls, ceiling (the doorway is open, the door slab at its back is solid)
       addBoxCollider(R.x, -0.5, R.z, R.w + 2, 0.5, R.d + 2);
       addBoxCollider(R.x, 0, R.z - R.d / 2 - T / 2, R.w + 2 * T, R.h, T);
@@ -33267,14 +33321,15 @@
         g.add(A.hand.holder);
         SFP.arms[sd] = A;
       }
-      // only your own eyes see them (the arms layer: never the mirror, the POV monitor or anyone else)
+      // (r116: on layer 0, so your eyes always draw them, whatever layers the headset's eyes have on; they're local
+      // to you, so nobody else has them, and the dev room mirror leaves them out while it draws its reflection)
       sfpPoseHand(SFP.arms.L.hand, 0, 0, 0); sfpPoseHand(SFP.arms.R.hand, 0, 0, 0);
-      root.traverse((o) => { o.layers.set(SURVIVOR_ARMS_LAYER); });
+      root.traverse((o) => { o.layers.set(0); });
     }
     // are you THE SHAPE right now (Hallowcreek's monster, or the one you picked)?
     function sfpActive() {
       try {
-        return playerRole === 'monster' && !titleActive && !!shapeCopies.me && shapeCopies.me.root.visible && !!monMe && monMe.root.visible;
+        return playerRole === 'monster' && !titleActive && !!shapeCopies.me && shapeCopies.me.root.visible && !!monMe;   // (r116: not tied to his body copy being drawn)
       } catch (e) { return false; }
     }
     // your copy: on the full-body layer only (your eyes never draw it) and in its bind pose
@@ -33386,6 +33441,213 @@
       };
     }
     window.__sfp = { SFP, active: sfpActive, update: updateShapeFirstPerson };
+
+    // =====================================================================
+    //  r116: THE DEV TEST ROOM'S LIGHT, AND DISMEMBERING THE TEST DUMMIES
+    //  - The room's two overhead point lights are gone: while you're in it, the scene's own HemisphereLight and
+    //    DirectionalLight (both in the scene from the start, so nothing recompiles) light it, the directional one never
+    //    casting a shadow, and the moon is off (no shadows means it would shine straight through the walls). The map's
+    //    values come back the moment you walk out.
+    //  - As the MONSTER (the Summer Camp Slasher's machete or THE SHAPE's kitchen knife), a blade hit on a dummy's arm
+    //    or head cuts it off: the limb is baked into a solid piece that flies off the way the blow went, bounces on the
+    //    floor and lies there bleeding; the dummy keeps a capped stump. When the dummy resets, the limbs grow back and
+    //    the pieces on the floor are cleared away.
+    // =====================================================================
+    const DRL = { on: false, saved: null };
+    const DRL_HEMI = { sky: 0xf2f4ff, ground: 0x5c5751, i: 2.1 }, DRL_SUN = { color: 0xfff4e4, i: 2.3 };
+    function devRoomLightApply() {
+      const inR = (() => { try { return !!DEVR.inRoom; } catch (e) { return false; } })();
+      if (inR && !DRL.on) {
+        DRL.on = true;
+        DRL.saved = {
+          hemi: hemiLight ? [hemiLight.color.getHex(), hemiLight.groundColor.getHex(), hemiLight.intensity] : null,
+          sun: [sunLight.color.getHex(), sunLight.intensity, sunLight.castShadow, sunLight.position.clone(), sunLight.target.position.clone()],
+          moon: [moonLight.intensity],
+        };
+      } else if (!inR && DRL.on) {
+        DRL.on = false;
+        const S = DRL.saved; DRL.saved = null;
+        if (S) {
+          if (S.hemi && hemiLight) { hemiLight.color.setHex(S.hemi[0]); hemiLight.groundColor.setHex(S.hemi[1]); hemiLight.intensity = S.hemi[2]; }
+          sunLight.color.setHex(S.sun[0]); sunLight.intensity = S.sun[1]; sunLight.castShadow = S.sun[2];
+          sunLight.position.copy(S.sun[3]); sunLight.target.position.copy(S.sun[4]); sunLight.target.updateMatrixWorld(true);
+          moonLight.intensity = S.moon[0];
+        }
+      }
+      if (!DRL.on) return;
+      // every frame while you're in there (whatever the map's own lighting writes)
+      if (hemiLight) { hemiLight.color.setHex(DRL_HEMI.sky); hemiLight.groundColor.setHex(DRL_HEMI.ground); hemiLight.intensity = DRL_HEMI.i; }
+      sunLight.color.setHex(DRL_SUN.color); sunLight.intensity = DRL_SUN.i; sunLight.castShadow = false;
+      sunLight.position.set(DEVR.x + 2.5, DEVR.h + 6, DEVR.z + 3.5); sunLight.target.position.set(DEVR.x, 0, DEVR.z);
+      sunLight.updateMatrixWorld(true); sunLight.target.updateMatrixWorld(true);
+      moonLight.intensity = 0;
+    }
+    {
+      // (the last word, just before each frame is drawn)
+      const baseSceneBR = scene.onBeforeRender;
+      scene.onBeforeRender = function (...a) {
+        try { devRoomLightApply(); } catch (e) { }
+        return baseSceneBR ? baseSceneBR.apply(this, a) : undefined;
+      };
+    }
+
+    // ---------- the dummies: limbs that come off ----------
+    const DSV = { pieces: [] };
+    const DSV_REACH = { L: 0.13, R: 0.13, H: 0.15 };                        // (how close to the limb the blade must pass)
+    const _dsA = new THREE.Vector3(), _dsB = new THREE.Vector3(), _dsC = new THREE.Vector3(), _dsS = new THREE.Vector3();
+    // the line each limb runs along, in the world: shoulder to wrist; the neck to the top of the head
+    function dsvSegment(inst, part, a, b) {
+      const B = inst.bones;
+      if (part === 'H') { B.head.getWorldPosition(a); b.copy(a); const s = inst.mesh.getWorldScale(_dsS).y || 1; b.y += 0.22 * s; a.y -= 0.03 * s; return; }
+      const A = B[part]; if (!A || !A.u || !A.h) return false;
+      A.u.getWorldPosition(a); A.h.getWorldPosition(b);
+    }
+    function dsvDist(p, a, b) {
+      _dsC.subVectors(b, a); const L2 = _dsC.lengthSq() || 1e-6;
+      const t = THREE.MathUtils.clamp(_dsS.subVectors(p, a).dot(_dsC) / L2, 0, 1);
+      return _dsS.copy(a).addScaledVector(_dsC, t).distanceTo(p);
+    }
+    function dsvSever(d, part, at, dir) {
+      const inst = d.inst; if (!inst || !inst.bones || !inst.mesh) return false;
+      d.sev = d.sev || {};
+      if (d.sev[part]) return false;
+      const B = inst.bones, bone = part === 'H' ? B.head : (B[part] && B[part].u);
+      if (!bone) return false;
+      d.body.updateMatrixWorld(true);
+      // the limb, baked as it is right now into a solid piece (the same as a survivor's torn-off arm or head)
+      let g = null;
+      try { g = sv3BakedPiece({ rig: inst }, part); } catch (e) { console.warn('[Dummy] sever', e); }
+      if (!g) return false;
+      g.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.userData.kcSkip = true; } });
+      // gone from the dummy (collapsed into its joint) with a capped stump on the torso
+      const S = { part, bone, auto: part === 'H' ? null : [B[part].u.matrixAutoUpdate, B[part].l.matrixAutoUpdate, B[part].h.matrixAutoUpdate] };
+      if (part !== 'H') { const A = B[part]; A.u.matrixAutoUpdate = A.l.matrixAutoUpdate = A.h.matrixAutoUpdate = true; }
+      bone.scale.setScalar(0.001); bone.updateMatrixWorld(true);
+      try {
+        if (B.root) {
+          const cap = dmxCap(part === 'H');
+          B.root.add(cap);
+          const p = part === 'H' ? SURVIVOR_NECK_PIVOT.clone() : B[part].bind.u.clone();
+          const n = part === 'H' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(p.x, 0, p.z).normalize().setY(0.35).normalize();
+          if (!Number.isFinite(n.x) || n.lengthSq() < 1e-6) n.set(0, 1, 0);
+          const ws = B.root.getWorldScale(_dsS).x || 1;
+          cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+          cap.scale.setScalar((SV3_SOCK_R[part] || 0.075) / ws);
+          cap.position.copy(p).addScaledVector(n, 0.006 / ws);
+          cap.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.layers.set(0); } });
+          S.cap = cap;
+        }
+      } catch (e) { }
+      d.sev[part] = S;
+      // it flies off the way the blow went
+      _dsA.set(dir.x, 0, dir.z); if (_dsA.lengthSq() < 1e-6) _dsA.set(Math.random() - 0.5, 0, Math.random() - 0.5); _dsA.normalize();
+      const v = new THREE.Vector3(_dsA.x * 2.4, part === 'H' ? 2.2 : 1.6, _dsA.z * 2.4);
+      const w = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(7 + Math.random() * 5);
+      DSV.pieces.push({ g, d, v, w, t: 0, rest: false, r: g.userData.dmxR || 0.05 });
+      while (DSV.pieces.length > 14) dsvDrop(DSV.pieces[0]);
+      // blood: a gush from the cut, on the floor, and on the dummy
+      try {
+        bone.getWorldPosition(_dsB);
+        gvSpray(_dsB, _dsA, 70, 1.4); gvFloorHit(_dsB, _dsA, 1);
+        for (let k = 0; k < 14; k++) bloodDrop(_dsB.x, _dsB.y, _dsB.z, _dsA.x * (0.5 + Math.random()) + (Math.random() - 0.5), 0.5 + Math.random() * 1.6, _dsA.z * (0.5 + Math.random()) + (Math.random() - 0.5), 0.008 + Math.random() * 0.01);
+      } catch (e) { }
+      try { camera.getWorldPosition(_dsC); const dist = _dsC.distanceTo(at); kcAudio.crunch(dist, 1.3); gameAudio.squelch(dist, 1.6); } catch (e) { }
+      try { showToast(`${d.name}: ${part === 'H' ? 'HEAD' : part === 'L' ? 'LEFT ARM' : 'RIGHT ARM'} OFF`, 'It grows back when the dummy resets'); } catch (e) { }
+      return true;
+    }
+    function dsvDrop(P) {
+      const i = DSV.pieces.indexOf(P); if (i >= 0) DSV.pieces.splice(i, 1);
+      const g = P.g;
+      if (g.userData.dmxCap) { dmxFreeCap(g.userData.dmxCap); g.userData.dmxCap = null; }
+      if (g.parent) g.parent.remove(g);
+      g.traverse((o) => { if (o.isMesh && o.geometry && o.geometry !== dmxCapGeo && o.geometry !== dmxRimGeo) { try { o.geometry.dispose(); } catch (e) { } } });
+      for (const m of g.userData.dispose || []) { try { m.dispose(); } catch (e) { } }
+    }
+    // a reset: the limbs back on, the stumps' caps off, the pieces cleared away
+    function dsvRestore(d) {
+      if (!d.sev) return;
+      const inst = d.inst;
+      for (const part of Object.keys(d.sev)) {
+        const S = d.sev[part];
+        S.bone.scale.setScalar(1);
+        if (S.cap) dmxFreeCap(S.cap);
+        if (inst && part !== 'H' && S.auto) {
+          const A = inst.bones[part]; A.u.matrixAutoUpdate = S.auto[0]; A.l.matrixAutoUpdate = S.auto[1]; A.h.matrixAutoUpdate = S.auto[2];
+          try { solveRigArm(inst, part, null, 0, null, null); } catch (e) { }
+        }
+      }
+      d.sev = null;
+      if (inst) inst.mesh.updateMatrixWorld(true);
+      for (const P of [...DSV.pieces]) if (P.d === d) dsvDrop(P);
+    }
+    {
+      const baseReset = dmyReset;
+      dmyReset = function (d, fromDown) { const r = baseReset(d, fromDown); try { dsvRestore(d); } catch (e) { } return r; };
+    }
+    // a blade hit as the monster: the closest limb within reach of the blow comes off
+    {
+      const baseHit = dmyHit;
+      dmyHit = function (d, at, dir, dmg, push, kind) {
+        const ok = baseHit(d, at, dir, dmg, push, kind);
+        try {
+          if (ok && kind === 'blade' && playerRole === 'monster' && d.inst && d.inst.bones) {
+            let best = null, bd = 1e9;
+            for (const part of ['L', 'R', 'H']) {
+              if (d.sev && d.sev[part]) continue;
+              if (dsvSegment(d.inst, part, _dsA, _dsB) === false) continue;
+              const dist = dsvDist(at, _dsA, _dsB);
+              if (dist < DSV_REACH[part] && dist < bd) { bd = dist; best = part; }
+            }
+            if (best) dsvSever(d, best, at, dir);
+          }
+        } catch (e) { console.warn('[Dummy] dismember', e); }
+        return ok;
+      };
+    }
+    // the pieces: gravity, a bounce or two on the dev room's floor (y = 0), then lying still and dripping
+    function updateDummyPieces(dt) {
+      if (!DSV.pieces.length) return;
+      const h = Math.min(dt, 1 / 30);
+      for (const P of [...DSV.pieces]) {
+        P.t += h;
+        if (P.t > 45) { dsvDrop(P); continue; }
+        const g = P.g;
+        if (!P.rest) {
+          P.v.y -= 9.8 * h;
+          g.position.addScaledVector(P.v, h);
+          if (P.w.lengthSq() > 1e-6) { _dsA.copy(P.w); const a = _dsA.length() * h; g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(_dsA.normalize(), a)); }
+          const fl = P.r * 0.8;
+          if (g.position.y < fl) {
+            g.position.y = fl;
+            if (Math.abs(P.v.y) > 0.7) { P.v.y = -P.v.y * 0.3; P.v.x *= 0.55; P.v.z *= 0.55; P.w.multiplyScalar(0.5); try { camera.getWorldPosition(_dsC); gameAudio.thud(_dsC.distanceTo(g.position)); } catch (e) { } }
+            else { P.v.set(0, 0, 0); P.w.set(0, 0, 0); P.rest = true; }
+          }
+          // (never through the dev room's walls)
+          try {
+            const hw = DEVR.w / 2 - 0.1, hd = DEVR.d / 2 - 0.1;
+            if (Math.abs(g.position.x - DEVR.x) > hw) { g.position.x = DEVR.x + Math.sign(g.position.x - DEVR.x) * hw; P.v.x *= -0.3; }
+            if (Math.abs(g.position.z - DEVR.z) > hd) { g.position.z = DEVR.z + Math.sign(g.position.z - DEVR.z) * hd; P.v.z *= -0.3; }
+          } catch (e) { }
+          g.updateMatrixWorld(true);
+        }
+        // the cut end drips for a few seconds
+        if (P.t < 5 && Math.random() < h * 6 && g.userData.cut) {
+          _dsB.copy(g.userData.cut).applyMatrix4(g.matrixWorld);
+          try { bloodDrop(_dsB.x, _dsB.y, _dsB.z, 0, -0.2, 0, 0.006); } catch (e) { }
+        }
+      }
+    }
+    {
+      const baseNetDsv = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetDsv(dt);
+        try { updateDummyPieces(dt); } catch (e) { if (!DSV.warned) { DSV.warned = true; console.warn('[Dummy] pieces', e); } }
+        // walking out of the room: every dummy whole again, nothing left lying about
+        try { if (!DEVR.inRoom && DSV.pieces.length) for (const d of DMY.list) dsvRestore(d); } catch (e) { }
+        return r;
+      };
+    }
+    window.__dsv = { DSV, DRL, sever: (k, part) => { const d = DMY.list[k]; if (!d) return false; d.base.getWorldPosition(_dsA); return dsvSever(d, part || 'L', _dsA, new THREE.Vector3(1, 0, 0)); } };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
