@@ -35445,7 +35445,7 @@
     //     axis, the machete locked into his right palm, the HP display on your left wrist (his left forearm).
     //     SL2_MAPS lists where he's used.
     // =====================================================================
-    const SHAPE9_RAISE = 0.03, SHAPE9_SHOULDER_IN = 0.3;
+    const SHAPE9_RAISE = 0, SHAPE9_SHOULDER_IN = 0.3;   // (r129: no upward raise, was 0.03)
     const SL2_MAPS = ['camp', 'graveyard', 'mine', 'waiting'];
     const _r9V = [0, 1, 2, 3, 4].map(() => new THREE.Vector3());
     // ---------- 1. THE SHAPE: sized and placed from the headset ----------
@@ -35809,6 +35809,67 @@
       };
     }
     window.__r128 = { hcUpdate: () => sl3HcUpdate() };
+
+    // =====================================================================
+    //  r129: eyes measured on the model itself (THE SHAPE and the Summer Camp Slasher), and no upward raise
+    //  - Until now each model's eye point was a fixed number measured on one earlier export (THE SHAPE: 0.87 units up,
+    //    the slasher: 1.29). A re-exported shape.glb of another size or origin put that point at his chest, so the
+    //    model stood too high round your headset. Now, when each file loads, the eye point is measured on that file:
+    //    the head's own skin (the vertices the Head bone leads), SHAPE10_EYE_UP of the way up it, in the middle of
+    //    it side to side, SHAPE10_EYE_BACK of its depth behind the front of the face (just behind the eye holes).
+    //  - SHAPE9_RAISE (r127: 3% of his height upwards) is now 0: nothing lifts the model above your eyes any more. So
+    //    your headset sits at the mask's eye holes on both models, his hem where his height puts it.
+    //  - The console logs the measured eye point (and the old one) for each model.
+    // =====================================================================
+    const SHAPE10_EYE_UP = 0.52, SHAPE10_EYE_BACK = 0.14;
+    // the eye point of a skinned mesh's head (mesh units), from the vertices the head bone leads
+    function shape10EyeOf(sk, headIndex) {
+      const g = sk.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+      if (!P || !SI || !SW || headIndex < 0) return null;
+      const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity), v = new THREE.Vector3();
+      let n = 0;
+      for (let i = 0; i < P.count; i++) {
+        let w = 0; for (let c = 0; c < 4; c++) if (SI.getComponent(i, c) === headIndex) w += SW.getComponent(i, c);
+        if (w < 0.5) continue;
+        v.fromBufferAttribute(P, i); lo.min(v); hi.max(v); n++;
+      }
+      if (n < 50) return null;
+      return new THREE.Vector3((lo.x + hi.x) / 2, lo.y + (hi.y - lo.y) * SHAPE10_EYE_UP, hi.z - (hi.z - lo.z) * SHAPE10_EYE_BACK);   // (he faces +Z)
+    }
+    // THE SHAPE
+    {
+      const basePrep10 = shapePrepare;
+      shapePrepare = function (gltf) {
+        const r = basePrep10(gltf);
+        if (!SHAPE.rig4) return r;
+        try {
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          const e = shape10EyeOf(sk, sk.skeleton.bones.findIndex((b) => b.name === 'Head'));
+          if (e) {
+            const was = SHAPE_EYE_MODEL.clone();
+            SHAPE_EYE_MODEL.copy(e);
+            console.log('[ShapeGLB] eyes measured on the model: ' + e.toArray().map((x) => x.toFixed(3)).join(', ') + ' (was ' + was.toArray().map((x) => x.toFixed(3)).join(', ') + ')');
+          }
+        } catch (err) { console.warn('[ShapeGLB] eye measure', err); }
+        return r;
+      };
+    }
+    // the Summer Camp Slasher
+    {
+      const basePrepSl10 = sl2Prepare;
+      sl2Prepare = function (gltf) {
+        basePrepSl10(gltf);
+        try {
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          const e = shape10EyeOf(sk, sk.skeleton.bones.findIndex((b) => b.name === SL2.headName));
+          if (e) {
+            const was = SL2.eye.clone();
+            SL2.eye = e.applyMatrix4(sk.matrixWorld);                          // (mesh units -> the glTF scene, as SL2.eye is kept)
+            console.log('[SlasherGLB] eyes measured on the model: ' + SL2.eye.toArray().map((x) => x.toFixed(3)).join(', ') + ' (was ' + was.toArray().map((x) => x.toFixed(3)).join(', ') + ')');
+          }
+        } catch (err) { console.warn('[SlasherGLB] eye measure', err); }
+      };
+    }
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
