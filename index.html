@@ -6323,6 +6323,8 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'NEW', date: '03/12/26', title: 'NEW SURVIVOR: THE PROBOSCIS MONKEY TALKS AND BLINKS',
+        text: "Survivors are now the new rigged proboscis monkey (New_survivor_model2_oHqUcR.glb), yours and everyone else's. Its eyes sit exactly on your headset with its feet on the floor, its head turns with yours, and in the headset you see your own body, arms and hands but never the inside of your head (the mirror and other players see all of it). Its arms reach for your controllers from the shoulder (overhead too), its hands turn 1-to-1 with yours, and Trigger, Grip and X / A curl its index finger, outer finger and thumb into the palm. Talk on voice chat and its mouth opens under the big nose with your voice; every few seconds it blinks." },
       { tag: 'NEW', date: '03/12/26', title: 'NEW SUMMER CAMP SLASHER',
         text: "The Summer Camp Slasher has a brand new rigged model (no more squishy mask) on the Camp, the graveyard, the mine, the waiting room and the dev room. As him your eyes sit right at his mask's eye holes at any height, his arms reach for your controllers like a survivor's, his wrists turn with yours, Trigger and Grip curl his fingers into his palm, the machete sits in his right hand and your HP display on his left forearm. Hallowcreek's monster is only ever THE SHAPE." },
       { tag: 'FIX', date: '03/12/26', title: "THE SHAPE: EYES, ARMS & KNIFE",
@@ -36470,6 +36472,730 @@
     }
     window.__r131 = { STICK, PCK, fing: () => SL2.fing11 };
 
+    // =====================================================================
+    //  r132: no monster.glb? the slasher's own file stands in; THE SHAPE's loading said plainly; the menu's turning
+    //  1. monster.glb is the hidden skeleton every monster runs on (the AI, your hands and blade, other players' monsters,
+    //     THE SHAPE and the new slasher ride on it). If ./monster.glb isn't there (404), the game now loads
+    //     ./Summer-camp-slasher_RNHMmS.glb (then ./Summer-camp-slasher.glb) in its place, with a progress line, instead
+    //     of falling back to the old procedural body. The file's bones are given the names the monster code looks for,
+    //     by what each one really carries in the skin (its own names don't match: 'Forearm L' is the real upper arm,
+    //     'Upper arm L' the chest that carries Body and Head, 'Hand L' a finger):
+    //       Head -> Head; the chest root ('Upper arm L') -> Hips; Body -> Spine; real upper arm ('Forearm L' / 'Forearm R')
+    //       -> LeftArm / RightArm; real forearm (Bone.004 / Bone.022) -> LeftForeArm / RightForeArm; real hand
+    //       (Bone.006 / Bone.023, now hung under the forearm) -> LeftHand / RightHand.
+    //     Its eyes and grip points are measured on it. It stays unseen wherever the slasher model is drawn over it.
+    //     With monster.glb present, nothing changes.
+    //  2. THE SHAPE in the menu: picking it before it's ready now says exactly why (shape.glb still downloading and for
+    //     how long, shape.glb missing, or the monster skeleton still loading / missing) and remembers your pick: THE
+    //     SHAPE switches on by itself the moment both are in (a toast says so). Loading never blocks anything (it's in
+    //     the background, as before).
+    //  3. The menu's buttons (SNAP TURN, SMOOTH TURN, NO TURN and the rest): the menu is drawn over everything, but a
+    //     click went to whatever panel was physically nearest along your pointer (a wall screen, the lobby board...),
+    //     so buttons over another panel couldn't be clicked. A panel drawn on top now always takes the click. Your turn
+    //     choice is confirmed with a toast and kept on this device.
+    // =====================================================================
+    const MONFB_URLS = ['./Summer-camp-slasher_RNHMmS.glb', './Summer-camp-slasher.glb'];
+    const MONFB = { tried: false, active: false, file: null, status: null, pct: -1 };
+    // the slasher's file, made into a monster.glb the monster code understands
+    function monFallbackRig(gltf) {
+      let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+      if (!sk) throw new Error('no skinned mesh');
+      gltf.scene.updateMatrixWorld(true);
+      const bones = sk.skeleton.bones, n = bones.length, g = sk.geometry, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+      const bp = bones.map((b, i) => new THREE.Vector3().setFromMatrixPosition(sk.skeleton.boneInverses[i].clone().invert()));
+      const toScene = (p) => p.clone().applyMatrix4(sk.matrixWorld);
+      const cnt = new Float64Array(n);
+      for (let i = 0; i < g.attributes.position.count; i++) { let best = -1, bw = -1; for (let c = 0; c < 4; c++) { const w = SW.getComponent(i, c); if (w > bw) { bw = w; best = SI.getComponent(i, c); } } if (best >= 0) cnt[best]++; }
+      const idx = new Map(bones.map((b, i) => [b, i])), isB = (o) => o && o.isBone, kids = (b) => b.children.filter(isB);
+      let head = 0; for (let i = 1; i < n; i++) if (bp[i].y > bp[head].y) head = i;
+      const H = bones[head], midX = bp[head].x;
+      const roots = bones.filter((b) => !isB(b.parent));
+      const chains = [], hands = [];
+      for (const r of roots) {
+        const k = kids(r);
+        if (k.length === 1 && kids(k[0]).length === 0 && !k.includes(H) && r !== H) chains.push({ U: r, F: k[0] });
+        else if (k.length >= 3 && !k.includes(H)) hands.push({ H: r, f: k });
+      }
+      const side = (b) => (bp[idx.get(b)].x >= midX ? 'Left' : 'Right');   // (it faces +Z: its left is +X)
+      const pick = (list, key, sd, w) => list.filter((c) => side(c[key]) === sd).sort((a, b) => w(b) - w(a))[0];
+      const rename = new Map();
+      rename.set(H, 'Head');
+      if (isB(H.parent)) { rename.set(H.parent, 'Hips'); const sp = kids(H.parent).find((o) => o !== H); if (sp) rename.set(sp, 'Spine'); }
+      const grip = {};
+      for (const sd of ['Left', 'Right']) {
+        const C = pick(chains, 'F', sd, (c) => cnt[idx.get(c.U)] + cnt[idx.get(c.F)]);
+        const Hd = pick(hands, 'H', sd, (h) => cnt[idx.get(h.H)] + h.f.reduce((s, f) => s + cnt[idx.get(f)], 0));
+        if (!C || !Hd) throw new Error('no ' + sd.toLowerCase() + ' arm / hand found');
+        rename.set(C.U, sd + 'Arm'); rename.set(C.F, sd + 'ForeArm'); rename.set(Hd.H, sd + 'Hand');
+        C.F.attach(Hd.H);                                                       // (the hand hangs on the forearm, as monster.glb's does)
+        const kn = new THREE.Vector3(); Hd.f.forEach((f) => kn.add(bp[idx.get(f)])); kn.multiplyScalar(1 / Hd.f.length);
+        grip[sd] = toScene(bp[idx.get(Hd.H)].clone().lerp(kn, 0.6));
+      }
+      // any other name the monster code would take for one of these is moved aside
+      for (const b of bones) if (!rename.has(b) && /^(head|hips|spine\d?|left|right)/i.test(b.name)) rename.set(b, 'x_' + b.name.replace(/\s+/g, '_'));
+      const spare = bones.find((b) => !rename.has(b) && b !== H && !isB(b.children[0]));
+      if (spare) rename.set(spare, 'Spare_HandIndex1');                       // (so monPrepare doesn't cut the old model's built-in machete out of this one)
+      for (const [b, nm] of rename) b.name = nm;
+      // its eyes and the grips, measured on it (model units)
+      const e = (typeof shape10EyeOf === 'function') ? shape10EyeOf(sk, head) : null;
+      if (e) MON_EYE.copy(toScene(e));
+      MON_GRIP.R.pos.copy(grip.Right); MON_GRIP.L.pos.copy(grip.Left);
+      console.log('[MonsterGLB] stand-in rig: ' + [...rename.values()].filter((v) => !v.startsWith('x_')).join(', ') + '; eyes ' + MON_EYE.toArray().map((x) => x.toFixed(3)).join(', '));
+    }
+    function monFallbackLoad(k) {
+      const base = MONFB_URLS[k];
+      if (!base) {
+        MONG.failed = true;
+        MONFB.status('MONSTER GLB FAILED: monster.glb and Summer-camp-slasher_RNHMmS.glb both missing (put one next to index.html)', 'bad');
+        return;
+      }
+      const url = base + '?v=' + Date.now();
+      MONFB.status('MONSTER GLB: monster.glb missing, loading ' + base.slice(2) + ' instead', 'wait');
+      new GLTFLoader().load(url, (gltf) => {
+        try {
+          monFallbackRig(gltf);
+          MONG.failed = false;
+          monPrepare(gltf);
+          MONFB.active = true; MONFB.file = base.slice(2);
+          MONFB.status('MONSTER GLB: LOADED (' + MONFB.file + ' standing in for monster.glb)', 'ok');
+        } catch (e) { MONG.failed = true; console.error('[MonsterGLB] stand-in', e); MONFB.status('MONSTER GLB FAILED: ' + base.slice(2) + ': ' + ((e && e.message) || e), 'bad'); }
+      }, (ev) => {
+        if (!ev || !ev.total) return;
+        const p = Math.floor((ev.loaded / ev.total) * 10) * 10;
+        if (p !== MONFB.pct) { MONFB.pct = p; MONFB.status('MONSTER GLB: loading ' + base.slice(2) + ' ' + p + '%', 'wait'); }
+      }, () => monFallbackLoad(k + 1));
+    }
+    {
+      const baseMonStatus = monStatus;
+      MONFB.status = (t, k) => baseMonStatus(t, k);
+      monStatus = function (text, kind) {
+        if (kind === 'bad' && /^MONSTER GLB FAILED/.test(String(text)) && !MONG.ready && !MONFB.tried) {
+          MONFB.tried = true;
+          console.warn('[MonsterGLB] ' + text + ': trying the slasher\'s own file instead');
+          monFallbackLoad(0);
+          return;
+        }
+        return baseMonStatus(text, kind);
+      };
+    }
+    // ---------- 2. THE SHAPE: why not yet, and on by itself once it's in ----------
+    const SHP12 = { pending: false, t0: performance.now(), readyToast: false };
+    function shapeWhyNot() {
+      const secs = Math.round((performance.now() - SHP12.t0) / 1000);
+      if (SHAPE.failed) return ['THE SHAPE: SHAPE.GLB MISSING', (SHAPE.status && SHAPE.status.text ? SHAPE.status.text.replace(/^SHAPE GLB FAILED:\s*/, '') : 'shape.glb could not be loaded').slice(0, 90)];
+      if (!SHAPE.ready) return ['THE SHAPE: STILL DOWNLOADING', 'shape.glb (about 19 MB), ' + secs + ' s so far: he switches on by himself when it\'s in'];
+      if (MONG.failed && !MONG.ready) return ['THE SHAPE: NO MONSTER SKELETON', 'needs monster.glb or Summer-camp-slasher_RNHMmS.glb next to index.html'];
+      if (!MONG.ready) return ['THE SHAPE: ALMOST READY', 'the monster skeleton is still loading' + (MONFB.pct >= 0 ? ' (' + MONFB.pct + '%)' : '') + ': he switches on by himself'];
+      return null;
+    }
+    {
+      const baseSetSkin12 = setMonsterSkin;
+      setMonsterSkin = function (v, quiet) {
+        if (v === 'shape' && !(SHAPE.ready && MONG.ready)) {
+          const why = shapeWhyNot();
+          const canWait = !SHAPE.failed && !(MONG.failed && !MONG.ready);
+          SHP12.pending = canWait;
+          if (!quiet && why) { try { showToast(why[0], why[1]); } catch (e) { } }
+          return false;
+        }
+        if (v !== 'shape') SHP12.pending = false;
+        return baseSetSkin12(v, quiet);
+      };
+    }
+    {
+      const baseNet12 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNet12(dt);
+        try {
+          if (SHP12.pending && SHAPE.ready && MONG.ready) {
+            SHP12.pending = false;
+            if (playerRole === 'monster' && setMonsterSkin('shape', true)) showToast('THE SHAPE IS READY', 'shape.glb is in: you are THE SHAPE');
+          } else if (SHP12.pending && (SHAPE.failed || (MONG.failed && !MONG.ready))) {
+            SHP12.pending = false; const why = shapeWhyNot(); if (why) showToast(why[0], why[1]);
+          }
+        } catch (e) { }
+        return r;
+      };
+    }
+    // ---------- 3. a panel drawn on top takes the click ----------
+    {
+      const baseUiHit = uiHit;
+      uiHit = function (origin, dir) {
+        let top = null;
+        try {
+          _uiRay.set(origin, dir); _uiRay.far = 12;
+          for (const p of uiPanels) {
+            if (!p.mesh.material || p.mesh.material.depthTest !== false || !shownInScene(p.mesh)) continue;   // (only panels drawn over everything)
+            const h = _uiRay.intersectObject(p.mesh, false)[0];
+            if (!h || (top && h.distance >= top.dist)) continue;
+            const cx = h.uv.x * p.cw, cy = (1 - h.uv.y) * p.ch;
+            const b = p.buttons.find((bb) => cx >= bb.x && cx <= bb.x + bb.w && cy >= bb.y && cy <= bb.y + bb.h);
+            top = { p, dist: h.distance, point: h.point, id: b ? b.id : null };
+          }
+        } catch (e) { top = null; }
+        return top || baseUiHit(origin, dir);
+      };
+    }
+    // the turn choice: confirmed, and kept on this device
+    {
+      try { const saved = localStorage.getItem('grimape_turn'); if (saved === 'snap' || saved === 'smooth' || saved === 'none') { turnMode = saved; snapReady = true; } } catch (e) { }
+      const baseMenuClick = menuPanel.onClick;
+      menuPanel.onClick = function (id) {
+        const r = baseMenuClick(id);
+        try {
+          if (id && id.startsWith('turn:')) {
+            const m = id.slice(5);
+            if (m === 'snap' || m === 'smooth' || m === 'none') { turnMode = m; snapReady = true; }
+            try { localStorage.setItem('grimape_turn', turnMode); } catch (e) { }
+            showToast(turnMode === 'snap' ? 'SNAP TURN' : turnMode === 'smooth' ? 'SMOOTH TURN' : 'NO TURN', turnMode === 'none' ? 'The right stick no longer turns you' : 'Right stick left / right turns you');
+            redrawPanel(menuPanel);
+          }
+        } catch (e) { }
+        return r;
+      };
+    }
+    window.__r132 = { MONFB, SHP12, turn: () => turnMode };
+
+    // =====================================================================
+    //  r133: EXPORT HALLOWCREEK AS A .GLB (the whole textured map, built by the game, saved as one file)
+    //  - On a computer: press Shift + G (or run exportHallowcreek() in the browser console). If you're not on
+    //    Hallowcreek the game takes you there first. A toast shows progress, and hallowcreek.glb downloads when it's
+    //    done (it can take a little while: everything is in it, textures included).
+    //  - In it: every house, street, porch, fence, tree, prop and decoration of Hallowcreek, with their colours and
+    //    textures (painted canvas textures included), placed exactly as in the game; repeated things stay instanced.
+    //  - Left out: players, monsters and anything skinned, the menu and other UI, particles, rain, gore and other
+    //    effects, and the game's lights / fog / sky (they belong to the game, not the map).
+    //  - Uses three.js's own GLTFExporter, loaded from the same place as three.js only when you export.
+    // =====================================================================
+    const HCX = { busy: false };
+    async function exportHallowcreek() {
+      if (HCX.busy) return;
+      HCX.busy = true;
+      try {
+        if (currentMap !== 'hallowcreek') {
+          showToast('EXPORTING HALLOWCREEK', 'Going to Hallowcreek first...');
+          goTo('hallowcreek');
+          for (let t = 0; t < 120 && currentMap !== 'hallowcreek'; t++) await new Promise((r) => setTimeout(r, 100));
+          await new Promise((r) => setTimeout(r, 1500));
+          if (currentMap !== 'hallowcreek') throw new Error('could not get to Hallowcreek');
+        }
+        showToast('EXPORTING HALLOWCREEK', 'Gathering the map...');
+        const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+        const skipTop = new Set([playerRig, camera, menuGroup, titleGroup, typeof victoryGroup !== 'undefined' ? victoryGroup : null, typeof caughtGroup !== 'undefined' ? caughtGroup : null, typeof aiRoot !== 'undefined' ? aiRoot : null, typeof monsterModel !== 'undefined' ? monsterModel : null, typeof avatar !== 'undefined' ? avatar : null, typeof skyDome !== 'undefined' ? skyDome : null].filter(Boolean));
+        const _b = new THREE.Box3(), picks = [];
+        for (const o of scene.children) {
+          if (skipTop.has(o) || !o.visible || o.isLight || o.isCamera || o.frustumCulled === false) continue;
+          let skinned = false; o.traverse((c) => { if (c.isSkinnedMesh) skinned = true; });
+          if (skinned) continue;                                               // (players, monsters, severed pieces)
+          o.updateMatrixWorld(true);
+          let id = null; try { _b.setFromObject(o, false); if (!_b.isEmpty()) id = regionOfBox(_b); } catch (e) { id = null; }
+          if (id === 'hallowcreek') picks.push(o);
+        }
+        if (!picks.length) throw new Error('nothing of Hallowcreek found in the scene');
+        // what the exporter can't carry (or isn't the map) is hidden for the moment of the export, then put back
+        const hidden = [];
+        for (const o of picks) o.traverse((c) => {
+          if (!c.visible) return;
+          const mats = Array.isArray(c.material) ? c.material : c.material ? [c.material] : [];
+          const bad = c.isPoints || c.isSprite || c.isLine || c.isSkinnedMesh || (c.isMesh && c.frustumCulled === false && c !== o) || mats.some((m) => m.isShaderMaterial || m.isRawShaderMaterial);
+          if (bad) { hidden.push(c); c.visible = false; }
+        });
+        let meshes = 0; for (const o of picks) o.traverse((c) => { if (c.visible && (c.isMesh || c.isInstancedMesh)) meshes++; });
+        showToast('EXPORTING HALLOWCREEK', meshes + ' pieces, packing textures...');
+        await new Promise((r) => setTimeout(r, 50));
+        const exporter = new GLTFExporter();
+        let glb;
+        try {
+          glb = await new Promise((res, rej) => exporter.parse(picks, res, rej, { binary: true, onlyVisible: true, maxTextureSize: 4096, includeCustomExtensions: false }));
+        } finally { for (const c of hidden) c.visible = true; }
+        const blob = new Blob([glb], { type: 'model/gltf-binary' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'hallowcreek.glb';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        const mb = (blob.size / 1048576).toFixed(1);
+        console.log('[Export] hallowcreek.glb: ' + meshes + ' pieces, ' + mb + ' MB');
+        showToast('HALLOWCREEK EXPORTED', 'hallowcreek.glb (' + mb + ' MB) downloaded');
+      } catch (e) {
+        console.error('[Export] Hallowcreek', e);
+        showToast('EXPORT FAILED', String((e && e.message) || e).slice(0, 90));
+      } finally { HCX.busy = false; }
+    }
+    window.exportHallowcreek = exportHallowcreek;
+    window.addEventListener('keydown', (e) => {
+      if (e.shiftKey && (e.key === 'G' || e.key === 'g') && !renderer.xr.isPresenting) { e.preventDefault(); exportHallowcreek(); }
+    });
+
+    // =====================================================================
+    //  r134: THE NEW SURVIVOR: New_survivor_model2_oHqUcR.glb (the rigged proboscis monkey) is every player's survivor
+    //  body: yours (in the mirror, on the Monster POV monitor, and your own arms and body in the headset) and every
+    //  other player's. Loaded next to this page (falls back to ./New_survivor_model2.glb); until it arrives, or if it
+    //  can't be loaded, the survivor.glb body stays exactly as before.
+    //  It rides on the survivor.glb rig that the game already drives (the old body is still solved every frame, only
+    //  no longer drawn), so everything built on it (held items, wrist band and charm, gore, voice, the network) keeps
+    //  working unchanged. The test dummies, ragdolls, severed pieces, the shopkeeper and cutscene figures keep
+    //  survivor.glb.
+    //  1. Eyes 1-to-1: its eyes (between them, just behind the face) sit exactly on your headset, its body hangs
+    //     straight under them and is sized so that, standing at your eye height, its feet are on the floor. Its Head
+    //     turns with your headset (within the neck limits), the body follows your facing.
+    //     First person: the head (Mesh_0) and the face overlays are on the body layer, which your headset's eyes never
+    //     draw; the torso, arms and hands are on the body and arms layers, so you see them. The mirror, the Monster POV
+    //     monitor and other players see the whole monkey. (Desktop: the head's inside faces are hidden from you.)
+    //     Mesh_0 is weighted 100% to Head (in the file part of the face was weighted to the upper arms, so raising an
+    //     arm would have dragged the cheeks).
+    //  2. Arms: 2-bone IK from each shoulder (upper arm L / R) to your controller's wrist, the elbow bowed down, out and
+    //     back like the survivor's, the upper arm swinging freely from the shoulder (overhead too); past full reach the
+    //     upper arm and forearm stretch lengthwise (up to 1.7x). Hand L / Hand R take your controller's turn 1-to-1
+    //     (fingers along its -Y, the back of the hand along its +-X). Trigger curls the index finger (Bone.008 > .009 /
+    //     Bone.017 > .018), Grip the outer finger (Bone.010 > .011 / Bone.019 > .020), X / A the thumb (Bone.006 >
+    //     .007 / Bone.015 > .016), each joint folding in towards the palm. Untracked hands hang at the sides.
+    //  3. Talking: a dark-red open mouth on the Head, tucked behind and under the big nose (the nose always stays in
+    //     front). Its opening follows your microphone's live level (other players': their voice as it reaches you).
+    //     Silent: it closes away and the face's own smile line shows.
+    //  4. Blinking: skin-coloured upper and lower lids over each eye close into a dark curved line for ~0.12 s every
+    //     3-5 seconds (now and then a double blink), then open cleanly.
+    // =====================================================================
+    const NSV_URLS = ['./New_survivor_model2_oHqUcR.glb', './New_survivor_model2.glb'];
+    const NSV_EYE = new THREE.Vector3(0, 5.86, 1.25);                    // between its eyes, just behind the face (model units)
+    const NSV_EYES = [{ x: 0.49, y: 5.855 }, { x: -0.49, y: 5.855 }], NSV_EYE_RX = 0.335, NSV_EYE_RY = 0.33;
+    const NSV_LID_COLOR = 0xf98b3b, NSV_STRETCH = 1.7;
+    const NSV_MOUTH_W = 0.42, NSV_MOUTH_D = 0.2, NSV_CHIN_Y = 4.19;      // mouth half-width, deepest opening, lowest point
+    const NSV_BLINK = { close: 0.06, hold: 0.12, open: 0.09, min: 3, max: 5, double: 0.2 };
+    const NSV_FINGERS = { L: [['bone008', 'bone009', 0], ['bone010', 'bone011', 1], ['bone006', 'bone007', 2]],
+                          R: [['bone017', 'bone018', 0], ['bone019', 'bone020', 1], ['bone015', 'bone016', 2]] };
+    const NSV = { src: null, ready: false, failed: false, url: '', B: null, hm: null, headGeo: null, headInv: null, scale: 0.066, all: new Set(), mat: null, mouthCols: null };
+    const nsvNorm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const _nsV = Array.from({ length: 16 }, () => new THREE.Vector3()), _nsQ = Array.from({ length: 8 }, () => new THREE.Quaternion()),
+          _nsM = Array.from({ length: 12 }, () => new THREE.Matrix4()), _nsE = new THREE.Euler(0, 0, 0, 'YXZ'), _nsUp = new THREE.Vector3(0, 1, 0),
+          _nsEyeW = new THREE.Vector3(), _nsHeadQ = new THREE.Quaternion();
+    // ---------- the face's depth (model units), measured on Mesh_0: the front-most point of each 2.5 cm cell ----------
+    function nsvHeightMap(geo) {
+      const P = geo.attributes.position, x0 = -1.1, y0 = 4.05, cs = 0.025, nx = 88, ny = 100;
+      let z = new Float32Array(nx * ny).fill(-99);
+      for (let i = 0; i < P.count; i++) {
+        const vz = P.getZ(i); if (vz < 0.4) continue;
+        const ix = Math.floor((P.getX(i) - x0) / cs), iy = Math.floor((P.getY(i) - y0) / cs);
+        if (ix < 0 || iy < 0 || ix >= nx || iy >= ny) continue;
+        const k = iy * nx + ix; if (vz > z[k]) z[k] = vz;
+      }
+      for (let pass = 0; pass < 4; pass++) {                              // (fill the odd empty cell from its neighbours)
+        const c = z.slice();
+        for (let iy = 0; iy < ny; iy++) for (let ix = 0; ix < nx; ix++) {
+          const k = iy * nx + ix; if (c[k] > -50) continue;
+          let m = -99;
+          if (ix > 0) m = Math.max(m, c[k - 1]); if (ix < nx - 1) m = Math.max(m, c[k + 1]);
+          if (iy > 0) m = Math.max(m, c[k - nx]); if (iy < ny - 1) m = Math.max(m, c[k + nx]);
+          z[k] = m;
+        }
+      }
+      const at = (x, y) => {
+        const fx = (x - x0) / cs - 0.5, fy = (y - y0) / cs - 0.5;
+        const ix = Math.max(0, Math.min(nx - 2, Math.floor(fx))), iy = Math.max(0, Math.min(ny - 2, Math.floor(fy)));
+        const tx = Math.max(0, Math.min(1, fx - ix)), ty = Math.max(0, Math.min(1, fy - iy));
+        const a = z[iy * nx + ix], b = z[iy * nx + ix + 1], c = z[(iy + 1) * nx + ix], d = z[(iy + 1) * nx + ix + 1];
+        const m = Math.max(a, b, c, d); if (m < -50) return 1.3;
+        const f = (v) => (v < -50 ? m : v);
+        return (f(a) * (1 - tx) + f(b) * tx) * (1 - ty) + (f(c) * (1 - tx) + f(d) * tx) * ty;
+      };
+      return { at };
+    }
+    // ---------- loading and preparing the model (once) ----------
+    function nsvPrepare(gltf, url) {
+      const src = gltf.scene;
+      src.position.set(0, 0, 0); src.quaternion.identity(); src.scale.setScalar(1);
+      src.updateMatrixWorld(true);
+      const bones = {}, meshes = [];
+      src.traverse((o) => {
+        if (o.isBone) { const k = nsvNorm(o.name); if (!bones[k]) bones[k] = o; }
+        if (o.isSkinnedMesh) meshes.push(o);
+      });
+      const need = ['body', 'head', 'upperarml', 'forearml', 'handl', 'upperarmr', 'forearmr', 'handr'];
+      for (const s of ['L', 'R']) for (const f of NSV_FINGERS[s]) need.push(f[0], f[1]);
+      const miss = need.filter((k) => !bones[k]);
+      if (miss.length || !meshes.length) throw new Error(`missing ${miss.length ? 'bones: ' + miss.join(', ') : 'skinned meshes'}`);
+      // the head mesh: Mesh_0 (else the skinned mesh standing highest)
+      let headMesh = meshes.find((m) => nsvNorm(m.name) === 'mesh0');
+      if (!headMesh) {
+        let best = -1e9;
+        for (const m of meshes) { m.geometry.computeBoundingBox(); const cy = m.geometry.boundingBox.getCenter(_nsV[0]).y; if (cy > best) { best = cy; headMesh = m; } }
+      }
+      // Mesh_0: rigid on Head (100%)
+      {
+        const g = headMesh.geometry, n = g.attributes.position.count, hi = headMesh.skeleton.bones.indexOf(headMesh.skeleton.bones.find((b) => nsvNorm(b.name) === 'head'));
+        if (hi >= 0) {
+          const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+          for (let i = 0; i < n; i++) { si[i * 4] = hi; sw[i * 4] = 1; }
+          g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+          g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+        }
+      }
+      NSV.headGeo = headMesh.geometry;
+      // the rest pose (model space)
+      const W = (k) => bones[k].matrixWorld.clone(), Pp = (k) => new THREE.Vector3().setFromMatrixPosition(bones[k].matrixWorld);
+      const Qw = (k) => bones[k].getWorldQuaternion(new THREE.Quaternion());
+      NSV.headInv = W('head').invert();
+      const B = { headQ: Qw('head'), parentQ: bones.head.parent.getWorldQuaternion(new THREE.Quaternion()), headLocalQ: bones.head.quaternion.clone() };
+      for (const S of ['L', 'R']) {
+        const s = S.toLowerCase(), nu = 'upperarm' + s, nf = 'forearm' + s, nh = 'hand' + s;
+        const pu = Pp(nu), pf = Pp(nf), ph = Pp(nh), Mh = W(nh), MhInv = Mh.clone().invert(), hq = Qw(nh), hqInv = hq.clone().invert();
+        const F = NSV_FINGERS[S];
+        // the hand's own directions: fingers (wrist -> the two finger knuckles), the back of the hand (-Z: the palms
+        // face +Z, the thumb up, as the two hands are modelled)
+        const fm = Pp(F[0][0]).add(Pp(F[1][0])).multiplyScalar(0.5).sub(ph).normalize();
+        const bm = new THREE.Vector3(0, 0, -1); bm.addScaledVector(fm, -bm.dot(fm)).normalize();
+        const palm = new THREE.Vector3(0, 0, 1);
+        const fing = F.map(([nb, nt, btn]) => {
+          const Lb = MhInv.clone().multiply(W(nb)), Lt = MhInv.clone().multiply(W(nt));
+          const pb = new THREE.Vector3().setFromMatrixPosition(Lb), pt = new THREE.Vector3().setFromMatrixPosition(Lt);
+          const dir = Pp(nt).sub(Pp(nb)).normalize();
+          const toward = btn === 2 ? palm.clone().addScaledVector(fm, 0.5) : palm;   // (the thumb folds in across the palm)
+          const ax = new THREE.Vector3().crossVectors(dir, toward);
+          if (ax.lengthSq() < 1e-8) ax.set(0, S === 'L' ? -1 : 1, 0);
+          ax.normalize().applyQuaternion(hqInv);                            // (in the hand's own frame)
+          return { nb, nt, btn, Lb, Lt, pb, pt, ax, k1: btn === 2 ? 0.75 : 1.3, k2: btn === 2 ? 0.6 : 1.1 };
+        });
+        B[S] = { nu, nf, nh, Mu: W(nu), Mf: W(nf), Mh, pu, pf, ph, la: pu.distanceTo(pf), lb: pf.distanceTo(ph), fm, bm, fing, sgn: S === 'L' ? -1 : 1 };
+      }
+      NSV.B = B;
+      // its feet: the lowest point of the body; sized so its eyes are at your standing eye height
+      let footY = 1e9;
+      for (const m of meshes) { const P = m.geometry.attributes.position; for (let i = 0; i < P.count; i++) footY = Math.min(footY, P.getY(i)); }
+      if (!(footY < NSV_EYE.y - 0.5)) footY = 0.12;
+      NSV.scale = SPAWN_HEAD_HEIGHT / (NSV_EYE.y - footY);
+      // the face: depth map, and where the nose ends above the mouth (per mouth column)
+      NSV.hm = nsvHeightMap(headMesh.geometry);
+      const cols = [];
+      for (let c = 0; c < 13; c++) {
+        const u = -1 + 2 * c / 12, x = u * NSV_MOUTH_W, zTop = NSV.hm.at(x, 4.75);
+        let nb = 4.33;
+        for (let y = 4.7; y > 4.22; y -= 0.01) if (NSV.hm.at(x, y) < zTop - 0.13) { nb = y + 0.005; break; }
+        cols.push({ u, x, nb, zc: Math.min(NSV.hm.at(x, nb - 0.03), NSV.hm.at(x, nb - 0.05)) + 0.012, deep: Math.max(0.02, Math.min(NSV_MOUTH_D, nb - NSV_CHIN_Y)) });
+      }
+      NSV.mouthCols = cols;
+      NSV.mat = {
+        mouth: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+        lid: new THREE.MeshStandardMaterial({ color: NSV_LID_COLOR, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+        line: new THREE.MeshBasicMaterial({ color: 0x140c08, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+      };
+      for (const m of meshes) {
+        m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false;
+        for (const mt of (Array.isArray(m.material) ? m.material : [m.material])) if (mt.map) { mt.map.anisotropy = 4; mt.map.needsUpdate = true; }
+      }
+      NSV.src = src; NSV.url = url; NSV.ready = true;
+      let tris = 0; for (const m of meshes) tris += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3;
+      const msg = `[GLB SUCCESS] new survivor ${url.replace('./', '')}: ${meshes.length} skinned meshes, ${Object.keys(bones).length} bones, ${Math.round(tris).toLocaleString()} triangles`;
+      console.info(msg); glbStatus(msg, 'ok', 8000);
+    }
+    {
+      const loader = new GLTFLoader(); let i = 0;
+      const next = () => {
+        const url = NSV_URLS[i++];
+        if (!url) {
+          NSV.failed = true;
+          glbStatus('NEW SURVIVOR MODEL NOT FOUND (New_survivor_model2_oHqUcR.glb): survivor.glb is used', 'err', 12000);
+          console.warn('[NewSurvivor] could not load', NSV_URLS.join(' or '), '- keeping survivor.glb');
+          return;
+        }
+        console.info(`[NewSurvivor] loading ${new URL(url, window.location.href).href} ...`);
+        loader.load(url + '?v=' + Date.now(), (g) => {
+          try { nsvPrepare(g, url); }
+          catch (e) { NSV.failed = true; console.error('[NewSurvivor] setup failed', e); glbStatus(`NEW SURVIVOR SETUP ERROR: ${e?.message || e} (survivor.glb is used)`, 'err', 12000); }
+        }, (xhr) => {
+          if (xhr && xhr.total > 0 && !survivorGLBReady) glbStatus(`NEW SURVIVOR MODEL: LOADING ${Math.floor(xhr.loaded / xhr.total * 100)}%`, 'info');
+        }, (e) => { console.warn(`[NewSurvivor] ${url} failed`, e?.message || e); next(); });
+      };
+      next();
+    }
+    // ---------- one player's monkey (yours or another player's) ----------
+    function nsvGrid(nc, nr, colors) {
+      const g = new THREE.BufferGeometry(), idx = [];
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nc * nr * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      if (colors) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nc * nr * 3), 3));
+      for (let j = 0; j < nr - 1; j++) for (let i = 0; i < nc - 1; i++) { const a = j * nc + i, b = a + 1, c = a + nc, d = c + 1; idx.push(a, c, b, b, c, d); }
+      g.setIndex(idx); g.userData.nc = nc; g.userData.nr = nr;
+      return g;
+    }
+    function nsvMake(local) {
+      const sc = skeletonClone(NSV.src);
+      const root = new THREE.Group(); root.name = local ? 'newSurvivorMe' : 'newSurvivor'; root.add(sc); scene.add(root);
+      const bones = {}, meshes = [], headMats = [];
+      sc.traverse((o) => {
+        if (o.isBone) { const k = nsvNorm(o.name); if (!bones[k]) bones[k] = o; }
+        if (o.isSkinnedMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; meshes.push(o); }
+      });
+      const body = [];
+      for (const m of meshes) {
+        const isHead = m.geometry === NSV.headGeo;
+        if (local) {
+          if (isHead) { m.material = Array.isArray(m.material) ? m.material.map((x) => x.clone()) : m.material.clone(); headMats.push(...(Array.isArray(m.material) ? m.material : [m.material])); m.layers.set(SURVIVOR_BODY_LAYER); }
+          else { m.layers.set(SURVIVOR_BODY_LAYER); m.layers.enable(SURVIVOR_ARMS_LAYER); body.push(m); }
+        } else m.layers.set(0);
+      }
+      for (const S of ['L', 'R']) { const b = NSV.B[S]; for (const k of [b.nu, b.nf, b.nh]) bones[k].matrixAutoUpdate = false; for (const f of b.fing) { bones[f.nb].matrixAutoUpdate = false; bones[f.nt].matrixAutoUpdate = false; } }
+      const head = bones.head;
+      const eye = new THREE.Object3D(); eye.position.copy(NSV_EYE).applyMatrix4(NSV.headInv); head.add(eye);
+      // the face overlays, in the model's own space (riding the Head bone)
+      const layer = local ? SURVIVOR_BODY_LAYER : 0;
+      const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.matrix.copy(NSV.headInv); m.frustumCulled = false; m.castShadow = false; m.visible = false; m.layers.set(layer); head.add(m); return m; };
+      const mouth = add(nsvGrid(13, 6, true), NSV.mat.mouth);
+      {
+        const C = mouth.geometry.attributes.color, a = new THREE.Color(0x3a0a08), b = new THREE.Color(0xb8443a), t = new THREE.Color();
+        for (let j = 0; j < 6; j++) { t.copy(a).lerp(b, Math.pow(j / 5, 1.4)); for (let i = 0; i < 13; i++) C.setXYZ(j * 13 + i, t.r, t.g, t.b); }
+      }
+      const eyes = NSV_EYES.map(() => ({ up: add(nsvGrid(11, 5), NSV.mat.lid), lo: add(nsvGrid(11, 4), NSV.mat.lid), line: add(nsvGrid(11, 2), NSV.mat.line) }));
+      const O = { local, root, sc, bones, meshes, body, headMats, eye, mouth, eyes, open: -1, shut: -1, bt: -1, next: performance.now() / 1000 + 1 + Math.random() * 3, dbl: false, seen: performance.now(), inst: null, ro: 0, side: null };
+      NSV.all.add(O);
+      return O;
+    }
+    function nsvDispose(O) {
+      NSV.all.delete(O);
+      if (O.root.parent) O.root.parent.remove(O.root);
+      for (const m of [O.mouth, ...O.eyes.flatMap((e) => [e.up, e.lo, e.line])]) m.geometry.dispose();
+      for (const m of O.headMats) m.dispose();
+      if (O.inst && O.inst.nsv === O) O.inst.nsv = null;
+    }
+    // ---------- the face: talking mouth and blinking lids ----------
+    function nsvMouth(O, open) {
+      const o = Math.min(1, Math.max(0, open * 1.25));
+      if (Math.abs(o - O.open) < 0.004) return;
+      O.open = o; O.mouth.visible = o > 0.03;
+      if (!O.mouth.visible) return;
+      const P = O.mouth.geometry.attributes.position, hm = NSV.hm;
+      NSV.mouthCols.forEach((c, i) => {
+        const depth = o * c.deep * Math.pow(Math.max(0, 1 - c.u * c.u), 0.55) + 0.004;
+        for (let j = 0; j < 6; j++) {
+          const t = j / 5, y = c.nb + 0.06 - t * (0.06 + depth);
+          const z = y >= c.nb - 0.03 ? c.zc : Math.max(hm.at(c.x, y) + 0.014, c.zc - 0.25);
+          P.setXYZ(j * 13 + i, c.x, y, z);                       // (above the nose's lower edge: tucked in behind the nose)
+        }
+      });
+      P.needsUpdate = true;
+    }
+    function nsvLids(O, shut) {
+      if (Math.abs(shut - O.shut) < 0.004) return;
+      O.shut = shut;
+      const on = shut > 0.02, hm = NSV.hm;
+      O.eyes.forEach((E, e) => {
+        E.up.visible = E.lo.visible = on; E.line.visible = shut > 0.55;
+        if (!on) return;
+        const cx = NSV_EYES[e].x, cy = NSV_EYES[e].y, PU = E.up.geometry.attributes.position, PL = E.lo.geometry.attributes.position, PN = E.line.geometry.attributes.position;
+        const th = 0.026 * Math.min(1, (shut - 0.55) / 0.3);
+        for (let i = 0; i < 11; i++) {
+          const u = -1 + 2 * i / 10, half = Math.sqrt(Math.max(0, 1 - u * u * 0.97)), x = cx + u * NSV_EYE_RX;
+          const closed = Math.max(-half, Math.min(half, -0.15 + 0.25 * (1 - u * u)));   // the shut line: a gentle arch
+          const eU = half + shut * (closed - half), eL = -half + shut * (closed + half);
+          for (let j = 0; j < 5; j++) { const ey = half + (eU - half) * j / 4, y = cy + ey * NSV_EYE_RY; PU.setXYZ(j * 11 + i, x, y, hm.at(x, y) + 0.02); }
+          for (let j = 0; j < 4; j++) { const ey = -half + (eL + half) * j / 3, y = cy + ey * NSV_EYE_RY; PL.setXYZ(j * 11 + i, x, y, hm.at(x, y) + 0.02); }
+          const yl = cy + eU * NSV_EYE_RY, zl = hm.at(x, yl) + 0.026, w = th * (0.35 + 0.65 * half);
+          PN.setXYZ(i, x, yl + w, zl); PN.setXYZ(11 + i, x, yl - w, zl);
+        }
+        PU.needsUpdate = PL.needsUpdate = PN.needsUpdate = true;
+      });
+    }
+    function nsvBlink(O) {
+      const now = performance.now() / 1000, K = NSV_BLINK, T = K.close + K.hold + K.open;
+      if (O.bt < 0 && now >= O.next) { O.bt = now; O.dbl = Math.random() < K.double; }
+      let c = 0;
+      if (O.bt >= 0) {
+        const e = now - O.bt;
+        c = e < 0 ? 0 : e < K.close ? e / K.close : e < K.close + K.hold ? 1 : e < T ? 1 - (e - K.close - K.hold) / K.open : 0;
+        if (e >= T) {
+          if (O.dbl) { O.dbl = false; O.bt = now + 0.07; }               // (a quick second blink)
+          else { O.bt = -1; O.next = now + K.min + Math.random() * (K.max - K.min); }
+        }
+      }
+      nsvLids(O, c * c * (3 - 2 * c));
+    }
+    // ---------- posing: eyes on the headset, head turn, arms, hands, fingers ----------
+    function nsvStretch(out, d, k) {                                     // scale by k along the unit direction d
+      const a = k - 1, x = d.x, y = d.y, z = d.z;
+      return out.set(1 + a * x * x, a * x * y, a * x * z, 0, a * y * x, 1 + a * y * y, a * y * z, 0, a * z * x, a * z * y, 1 + a * z * z, 0, 0, 0, 0, 1);
+    }
+    function nsvLimb(out, Pnew, q, d, k, Prest, restW) {                // out = T(Pnew) R(q) Stretch(d, k) T(-Prest) restW
+      _nsM[5].makeTranslation(-Prest.x, -Prest.y, -Prest.z);
+      nsvStretch(_nsM[6], d, k);
+      _nsM[7].makeRotationFromQuaternion(q);
+      return out.makeTranslation(Pnew.x, Pnew.y, Pnew.z).multiply(_nsM[7]).multiply(_nsM[6]).multiply(_nsM[5]).multiply(restW);
+    }
+    function nsvSet(bone, M) {
+      bone.matrixAutoUpdate = false;
+      bone.matrix.copy(_nsM[8].copy(bone.parent.matrixWorld).invert()).multiply(M);
+      bone.matrixWorld.copy(M); bone.matrixWorldNeedsUpdate = false;
+    }
+    function nsvRotAbout(out, p, ax, a) {                               // a turn of a about the axis ax through p
+      out.makeRotationAxis(ax, a);
+      const t = _nsV[15].copy(p).applyMatrix4(out);
+      return out.setPosition(p.x - t.x, p.y - t.y, p.z - t.z);
+    }
+    const nsvBasis = (out, f, b) => {
+      const x = _nsV[12].copy(f).normalize(), y = _nsV[13].copy(b).addScaledVector(x, -b.dot(x)).normalize(), z = _nsV[14].crossVectors(x, y);
+      return out.setFromRotationMatrix(_nsM[9].makeBasis(x, y, z));
+    };
+    function nsvArm(O, inst, S, yaw) {
+      const b = NSV.B[S], A = inst.nsvArm && inst.nsvArm[S], bn = O.bones, root = O.root;
+      const rootW = root.matrixWorld, rootQ = root.quaternion, s = root.scale.x;
+      const Mu = _nsM[0].multiplyMatrices(rootW, b.Mu), Mf = _nsM[1].multiplyMatrices(rootW, b.Mf), Mh = _nsM[2].multiplyMatrices(rootW, b.Mh);
+      const Sh = _nsV[0].copy(b.pu).applyMatrix4(rootW), E0 = _nsV[1].copy(b.pf).applyMatrix4(rootW), H0 = _nsV[2].copy(b.ph).applyMatrix4(rootW);
+      let la = b.la * s, lb = b.lb * s;
+      // where the hand goes, and how it's turned
+      const W = _nsV[3], fW = _nsV[4], bW = _nsV[5];
+      if (A && A.on) {
+        W.copy(A.W);
+        fW.set(0, -1, 0).applyQuaternion(A.q); bW.set(S === 'L' ? -1 : 1, 0, 0).applyQuaternion(A.q);
+      } else {                                                            // untracked: hanging at its side
+        const out = _nsV[6].set(S === 'L' ? 1 : -1, 0, 0).applyQuaternion(rootQ), fwd = _nsV[7].set(0, 0, 1).applyQuaternion(rootQ), L = la + lb;
+        W.copy(Sh).addScaledVector(_nsUp, -L * 0.6).addScaledVector(out, L * 0.1).addScaledVector(fwd, L * 0.32);   // (elbows bent: its long arms)
+        fW.copy(fwd).multiplyScalar(0.5).addScaledVector(_nsUp, -1); bW.copy(out);
+      }
+      // two-bone IK, the elbow bowed down / out / back (the survivor's pole); past full reach both bones stretch
+      const d0 = _nsV[8].subVectors(W, Sh); let d = Math.max(1e-5, d0.length());
+      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-5), 1, NSV_STRETCH);
+      la *= k; lb *= k;
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-5, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = Math.min(la, (la * la - lb * lb + d * d) / (2 * d)), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), px = b.sgn * 0.6, pz = 0.35;
+      const pole = _nsV[9].set(px * cy + pz * sy, -1, -px * sy + pz * cy);
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = _nsV[10].copy(Sh).addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = _nsV[11].copy(Sh).addScaledVector(dir, d);
+      // upper arm, forearm, hand
+      const au = _nsV[6].subVectors(E0, Sh).normalize(), qU = _nsQ[0].setFromUnitVectors(au, _nsV[7].subVectors(E, Sh).normalize());
+      const Uw = nsvLimb(_nsM[3], Sh, qU, au, k, Sh, Mu);
+      const af = _nsV[6].subVectors(H0, E0).normalize(), qF = _nsQ[1].setFromUnitVectors(af, _nsV[7].subVectors(Wd, E).normalize());
+      const Fw = nsvLimb(_nsM[4], E, qF, af, k, E0, Mf);
+      const qM = nsvBasis(_nsQ[2], _nsV[6].copy(b.fm).applyQuaternion(rootQ), _nsV[7].copy(b.bm).applyQuaternion(rootQ));
+      const qH = nsvBasis(_nsQ[3], fW, bW).multiply(qM.invert());
+      const Hw = nsvLimb(_nsM[10], Wd, qH, _nsUp, 1, H0, Mh);
+      // a torn-off arm (on the survivor.glb rig) is gone here too
+      const ob = inst.bones && inst.bones[S];
+      if (ob && ob.u && ob.u.scale.x < 0.01) {
+        const sq = _nsM[11].makeTranslation(Sh.x, Sh.y, Sh.z).multiply(_nsM[9].makeScale(0.001, 0.001, 0.001)).multiply(_nsM[8].makeTranslation(-Sh.x, -Sh.y, -Sh.z));
+        Uw.premultiply(sq); Fw.premultiply(sq); Hw.premultiply(sq);
+      }
+      nsvSet(bn[b.nu], Uw); nsvSet(bn[b.nf], Fw); nsvSet(bn[b.nh], Hw);
+      // the fingers: each joint folds in towards the palm (Trigger: index, Grip: outer finger, X / A: thumb)
+      const c = (A && A.c) || [0, 0, 0];
+      for (const f of b.fing) {
+        const amt = Math.min(1, Math.max(0, c[f.btn] || 0)), a1 = amt * f.k1, a2 = amt * f.k2;
+        const R1 = nsvRotAbout(_nsM[5], f.pb, f.ax, a1);
+        const base = bn[f.nb], tip = bn[f.nt];
+        base.matrixAutoUpdate = tip.matrixAutoUpdate = false;
+        base.matrix.copy(R1).multiply(f.Lb);
+        tip.matrix.copy(R1).multiply(nsvRotAbout(_nsM[6], f.pt, f.ax, a2)).multiply(f.Lt);
+      }
+    }
+    function nsvPose(O, inst, eyeW, headQW, yaw, open) {
+      const B = NSV.B, root = O.root, hb = O.bones.head;
+      root.quaternion.setFromAxisAngle(_nsUp, yaw + Math.PI);            // (the model faces +Z)
+      root.scale.setScalar(NSV.scale);
+      root.position.copy(eyeW);
+      // the head: your headset's turn in the body's frame, within the neck limits
+      const qy = _nsQ[4].setFromAxisAngle(_nsUp, yaw);
+      _nsQ[5].copy(qy).invert().multiply(headQW);
+      _nsE.setFromQuaternion(_nsQ[5], 'YXZ');
+      _nsE.set(Math.min(HEAD_LIMITS.up, Math.max(-HEAD_LIMITS.down, _nsE.x)), Math.min(HEAD_LIMITS.yaw, Math.max(-HEAD_LIMITS.yaw, _nsE.y)),
+               Math.min(HEAD_LIMITS.roll, Math.max(-HEAD_LIMITS.roll, _nsE.z)), 'YXZ');
+      const turn = _nsQ[5].setFromEuler(_nsE).premultiply(qy).multiply(_nsQ[6].copy(qy).invert());   // world turn = body * rel * body^-1
+      hb.quaternion.copy(root.quaternion).multiply(B.parentQ).invert().multiply(turn).multiply(_nsQ[7].copy(root.quaternion).multiply(B.headQ));
+      hb.scale.setScalar(inst.bones && inst.bones.head && inst.bones.head.scale.x < 0.01 ? 0.001 : 1);   // (a cut-off head)
+      // its eyes exactly on the headset
+      root.updateMatrixWorld(true);
+      O.eye.getWorldPosition(_nsV[0]);
+      root.position.add(_nsV[1].subVectors(eyeW, _nsV[0]));
+      root.updateMatrixWorld(true);
+      nsvArm(O, inst, 'L', yaw); nsvArm(O, inst, 'R', yaw);
+      root.updateMatrixWorld(true);
+      nsvMouth(O, open);
+      nsvBlink(O);
+    }
+    // ---------- which bodies, when ----------
+    function nsvShown(obj) {
+      for (let o = obj; o; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; }
+      return false;
+    }
+    function nsvHideOld(inst) {                                          // survivor.glb still solved, just not drawn
+      if (inst.mesh) inst.mesh.layers.mask = 0;
+      if (inst.armsMesh) inst.armsMesh.layers.mask = 0;
+      if (inst.fh) for (const H of Object.values(inst.fh)) if (H && H.mesh) H.mesh.layers.mask = 0;
+    }
+    function nsvLocal() {
+      const inst = survivorRig && survivorRig.local;
+      if (!NSV.ready || !inst || !inst.mesh) return;
+      if (!inst.nsv) { inst.nsv = nsvMake(true); inst.nsv.inst = inst; }
+      const O = inst.nsv;
+      O.seen = performance.now();
+      nsvHideOld(inst);
+      const vis = nsvShown(inst.mesh);
+      O.root.visible = vis;
+      if (!vis) return;
+      const vr = renderer.xr.isPresenting;
+      if (O.side !== vr) {                                               // desktop: you don't look out through the inside of its head
+        O.side = vr;
+        for (const m of O.headMats) { m.side = vr ? THREE.DoubleSide : THREE.FrontSide; m.needsUpdate = true; }
+      }
+      const ro = inst.armsMesh ? inst.armsMesh.renderOrder : 0;
+      if (ro !== O.ro) { O.ro = ro; for (const m of O.body) m.renderOrder = ro; }
+      if (vr) headWorld(_nsEyeW); else camera.getWorldPosition(_nsEyeW);
+      camera.getWorldQuaternion(_nsHeadQ);
+      nsvPose(O, inst, _nsEyeW, _nsHeadQ, vr ? survivorBodyYaw : survivorBodyGroup.rotation.y, localMouthOpen());
+    }
+    function nsvRemote(r) {
+      const inst = r && r.rig;
+      if (!NSV.ready || !inst || !inst.mesh || !r.pos || !r.quat) return;
+      if (!inst.nsv) { inst.nsv = nsvMake(false); inst.nsv.inst = inst; }
+      const O = inst.nsv;
+      O.seen = performance.now();
+      nsvHideOld(inst);
+      const vis = nsvShown(inst.mesh);
+      O.root.visible = vis;
+      if (!vis) return;
+      nsvPose(O, inst, r.pos, r.quat, r.yaw || 0, r.mouth || 0);
+    }
+    // the arm inputs (wrist point, controller turn, finger curls) as the survivor.glb rig is solved
+    {
+      const baseSRAnsv = solveRigArm;
+      solveRigArm = function (inst, side, W, bodyYaw, handQ, curl) {
+        const out = baseSRAnsv(inst, side, W, bodyYaw, handQ, curl);
+        try {
+          if (inst && NSV.ready) {
+            const mk = () => ({ W: new THREE.Vector3(), q: new THREE.Quaternion(), on: false, c: [0, 0, 0] });
+            const a = inst.nsvArm || (inst.nsvArm = { L: mk(), R: mk() }), A = a[side === 'L' ? 'L' : 'R'];
+            A.on = !!(W && handQ);
+            if (A.on) { A.W.copy(W); A.q.copy(handQ); }
+            for (let k = 0; k < 3; k++) A.c[k] = curl ? Math.min(1, Math.max(0, +curl[k] || 0)) : 0;
+          }
+        } catch (e) { }
+        return out;
+      };
+      // yours: posed right after your survivor.glb arms and head, inside the zero-lag render pass
+      const baseUSHnsv = updateSurvivorHead;
+      updateSurvivorHead = function () {
+        const out = baseUSHnsv();
+        try { nsvLocal(); } catch (e) { if (!nsvLocal.warned) { nsvLocal.warned = true; console.error('[NewSurvivor] your body could not be posed', e); } }
+        return out;
+      };
+      // other players': posed right after their survivor.glb arms
+      const baseSRRnsv = solveRemoteRig;
+      solveRemoteRig = function (r, s) {
+        const out = baseSRRnsv(r, s);
+        try { nsvRemote(r); } catch (e) { if (!nsvRemote.warned) { nsvRemote.warned = true; console.error('[NewSurvivor] a player could not be posed', e); } }
+        return out;
+      };
+      // a body nobody posed this frame (they left, turned MONSTER, changed map) is hidden; long gone ones are freed
+      const baseRenderNsv = renderer.render.bind(renderer);
+      renderer.render = function (sc, cam) {
+        if (sc === scene && NSV.all.size) {
+          const now = performance.now();
+          for (const O of NSV.all) {
+            if (O.local) { if (!survivorGLBReady) O.root.visible = false; continue; }
+            if (now - O.seen > 150) O.root.visible = false;
+            if (now - O.seen > 20000 && !(O.inst && O.inst.mesh && nsvShown(O.inst.mesh))) nsvDispose(O);
+          }
+        }
+        return baseRenderNsv(sc, cam);
+      };
+    }
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
       if (!titleActive) horrorAudio.start(); // backup in case the click handler didn't get to run (on the title screen PLAY starts it)
