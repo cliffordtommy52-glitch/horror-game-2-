@@ -34384,6 +34384,224 @@
     }
     window.__shapeRig4 = { ik: shape4ArmIK, curl: shape4Curl };
 
+    // =====================================================================
+    //  r122: THE SHAPE's arms, hands and fingers tuned in VR; the test dummies' heads come off
+    //  1. Slimmer and smaller: with shape.glb's own rig, THE SHAPE is SHAPE4_BODY_SCALE of his size (your eyes as him
+    //     lowered to match). His arms no longer thicken when they stretch: each arm segment now stretches along its own
+    //     length only, and the upper arm and forearm are slimmed across (SHAPE4_ARM_SLIM). Your own copy's shoulders
+    //     sit SHAPE4_FP_WIDEN wider and SHAPE4_FP_BACK further back, so the sleeves don't crowd your view.
+    //  2. Hands on your controllers: each hand is placed and turned by the controller's grip (the same grip frame the
+    //     knife and monster.glb's fist use): fingers forward along where the controller points (tilted down by
+    //     SHAPE4_HAND_TILT), thumb up, the middle of his grip on the grip point; the wrist turns at most
+    //     SHAPE4_WRIST_LIMIT from the forearm so the sleeve never twists. Then shoulder -> elbow -> that wrist.
+    //  3. Fingers, each on its own input: Trigger the index finger, Grip the outer finger, touching or pressing the
+    //     thumbstick or the A / X button the thumb (your controllers read directly; other players' and the AI's
+    //     own values). Grip no longer closes the whole hand.
+    //  4. Test dummies: the head's hit zone now runs from its neck to the top of its (big) head and is as wide as the
+    //     head, measured on the model, so a slash through the head cuts it off and it drops like the arms do.
+    // =====================================================================
+    const SHAPE4_BODY_SCALE = 0.88, SHAPE4_ARM_SLIM = 0.74, SHAPE4_FP_WIDEN = 0.05, SHAPE4_FP_BACK = 0.02;
+    const SHAPE4_HAND_TILT = 0.3, SHAPE4_WRIST_LIMIT = 1.2;
+    const _r5V = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(() => new THREE.Vector3()), _r5One = new THREE.Vector3(1, 1, 1);
+    const _r5M = [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Matrix4()), _r5Q = [0, 1, 2, 3, 4].map(() => new THREE.Quaternion());
+    const _r5S = new THREE.Vector3(), _r5P = new THREE.Vector3();
+    // a 3x3 that stretches by k along the unit direction a and scales by r across it
+    function shape5Axial(out, a, k, r) {
+      const d = k - r;
+      return out.set(r + d * a.x * a.x, d * a.x * a.y, d * a.x * a.z, 0, d * a.y * a.x, r + d * a.y * a.y, d * a.y * a.z, 0, d * a.z * a.x, d * a.z * a.y, r + d * a.z * a.z, 0, 0, 0, 0, 1);
+    }
+    // T(to) * R * Axial(a, k, r) * T(-from)
+    function shape5Limb(out, from, to, q, a, k, r) {
+      _r5M[5].makeTranslation(-from.x, -from.y, -from.z);
+      shape5Axial(_r5M[6], a, k, r).multiply(_r5M[5]);
+      out.makeRotationFromQuaternion(q).multiply(_r5M[6]);
+      out.elements[12] += to.x; out.elements[13] += to.y; out.elements[14] += to.z;
+      return out;
+    }
+    function shape5Basis(out, f, t) {
+      const X = _r5V[10].copy(f).normalize(), Y = _r5V[11].copy(t).addScaledVector(X, -t.dot(X));
+      if (Y.lengthSq() < 1e-10) Y.set(0, 1, 0).addScaledVector(X, -X.y);
+      Y.normalize();
+      const Z = new THREE.Vector3().crossVectors(X, Y);
+      return out.setFromRotationMatrix(_r5M[4].makeBasis(X, Y, Z));
+    }
+    // ---------- each copy: smaller, and its hands measured ----------
+    {
+      const baseInst5 = shapeInstance;
+      shapeInstance = function (firstPerson) {
+        const I = baseInst5(firstPerson);
+        if (!SHAPE.rig4 || !I.rig4) return I;
+        const f = SHAPE4_BODY_SCALE, e = I.eyeRoot || new THREE.Vector3();
+        // smaller about his eyes (x, z) and the floor: the hem stays SHAPE4_LIFT up, the eyes stay over yours
+        I.fit.scale.multiplyScalar(f);
+        I.fit.position.x = e.x + (I.fit.position.x - e.x) * f;
+        I.fit.position.z = e.z + (I.fit.position.z - e.z) * f;
+        I.fit.position.y = SHAPE4_LIFT + (I.fit.position.y - SHAPE4_LIFT) * f;
+        if (I.eyeRoot) I.eyeRoot.y = SHAPE4_LIFT + (I.eyeRoot.y - SHAPE4_LIFT) * f;
+        I.root.updateMatrixWorld(true);
+        for (const sd of ['L', 'R']) {
+          const A = I.rig4[sd]; if (!A) continue;
+          const kn = A.fingers.length ? A.fingers[0].b.getWorldPosition(new THREE.Vector3()) : A.H.localToWorld(new THREE.Vector3(0, 0.1, 0));
+          const thumbs = A.fingers.filter((x) => x.role === 'thumb');
+          const tp = thumbs.length > 1 ? thumbs[1].b.getWorldPosition(new THREE.Vector3()) : kn.clone().add(new THREE.Vector3(0, 0.05, 0));
+          A.kH = A.H.worldToLocal(kn.clone());                                   // the knuckles (where every finger starts)
+          A.tH = A.H.worldToLocal(tp.clone());                                   // along the thumb
+          for (const b of [A.U, A.F, A.H]) b.matrixAutoUpdate = false;          // (their matrices are set directly below)
+        }
+        return I;
+      };
+    }
+    // ---------- the arm: the hand on the grip, then shoulder -> elbow -> wrist, slim and never thickened ----------
+    shape4ArmIK = function (Sx, sd, target) {
+      const A = Sx.rig4 && Sx.rig4[sd]; if (!A || !target) return;
+      const { U, F, H } = A;
+      for (const b of [U, F, H]) b.matrixAutoUpdate = false;
+      Sx.root.updateMatrixWorld(true);
+      // where everything is at rest, this frame
+      const rl = (b, m) => m.compose(b.userData.rest.p, b.userData.rest.q, _r5One);
+      const Ur = _r5M[0].multiplyMatrices(U.parent.matrixWorld, rl(U, _r5M[3]));
+      const Fr = _r5M[1].multiplyMatrices(F.parent.matrixWorld, rl(F, _r5M[3]));
+      const Hr = _r5M[2].multiplyMatrices(Fr, rl(H, _r5M[3]));
+      const S0 = _r5V[0].setFromMatrixPosition(Ur), W0 = _r5V[1].setFromMatrixPosition(Hr);
+      const E0 = _r5V[2].copy(A.eU).applyMatrix4(Ur), G0 = _r5V[3].copy(A.gH).applyMatrix4(Hr);
+      Hr.decompose(_r5P, _r5Q[0], _r5S);                                       // the hand at rest: its turn and size
+      const qHr = _r5Q[0], hScale = _r5S.clone();
+      // the shoulder (your own copy: a little wider and further back)
+      const rootQ = Sx.root.getWorldQuaternion(_r5Q[1]), rs = Sx.root.getWorldScale(_r5V[4]).x || 1;
+      const Sh = _r5V[5].copy(S0);
+      if (Sx === shapeCopies.me) Sh.add(_r5V[6].set(A.sign * SHAPE4_FP_WIDEN, 0, -SHAPE4_FP_BACK).applyQuaternion(rootQ).multiplyScalar(rs));
+      // the hand's turn: on the controller's grip frame (fingers forward and a little down, thumb up)
+      const Rh = _r5Q[2].identity(); let turned = false;
+      const I = Sx._r4I;
+      try {
+        const C = I && I.bones && I.bones[sd];
+        if (C && C.h && MON_GRIP[sd] && A.kH && A.tH) {
+          const qg = C.h.getWorldQuaternion(_r5Q[3]).multiply(MON_GRIP[sd].q);
+          const xT = _r5V[6].set(1, 0, 0).applyQuaternion(qg);
+          const fT = _r5V[7].set(0, 0, -1).applyQuaternion(qg).applyAxisAngle(xT, -SHAPE4_HAND_TILT);
+          const yT = _r5V[8].set(0, 1, 0).applyQuaternion(qg).applyAxisAngle(xT, -SHAPE4_HAND_TILT);
+          const K0 = A.kH.clone().applyMatrix4(Hr), T0 = A.tH.clone().applyMatrix4(Hr);
+          const qT = shape5Basis(new THREE.Quaternion(), fT, yT), qM = shape5Basis(new THREE.Quaternion(), K0.sub(W0), T0.sub(A.kH.clone().applyMatrix4(Hr)));
+          Rh.copy(qT).multiply(qM.invert()); turned = true;
+        }
+      } catch (e) { }
+      // the wrist: where the hand must be so the middle of his grip lands on the target
+      const Wt = _r5V[9].copy(target).sub(_r5V[6].subVectors(G0, W0).applyQuaternion(Rh));
+      // two bones: the elbow down, out to its side and a little back; past full reach both stretch (lengthwise only)
+      let la = S0.distanceTo(E0), lb = E0.distanceTo(W0);
+      const d0 = _r5V[7].subVectors(Wt, Sh); let d = d0.length(); if (d < 1e-6) return;
+      const k = THREE.MathUtils.clamp(d / ((la + lb) * 0.999), 1, SHAPE4_STRETCH_MAX);
+      la *= k; lb *= k;
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = (la * la - lb * lb + d * d) / (2 * d), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const pole = _r5V[8].set(A.sign * 0.6, -1, -0.35).applyQuaternion(rootQ);
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = Sh.clone().addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = Sh.clone().addScaledVector(dir, d);
+      // the upper arm: about the shoulder
+      const au = E0.clone().sub(S0).normalize(), qU = _r5Q[3].setFromUnitVectors(au, E.clone().sub(Sh).normalize());
+      const Uw = shape5Limb(_r5M[3], S0, Sh, qU, au, k, SHAPE4_ARM_SLIM).multiply(Ur);
+      U.matrix.copy(U.parent.matrixWorld).invert().multiply(Uw); U.updateMatrixWorld(true);
+      // the forearm: about the elbow (its own pivot is at the shoulder)
+      const af = W0.clone().sub(E0).normalize(), qF = _r5Q[4].setFromUnitVectors(af, Wd.clone().sub(E).normalize());
+      const Fw = shape5Limb(_r5M[4], E0, E, qF, af, k, SHAPE4_ARM_SLIM).multiply(Fr);
+      F.matrix.copy(F.parent.matrixWorld).invert().multiply(Fw);
+      // the hand: its own size, on the wrist, turned to the grip (within a wrist's reach of the forearm's turn)
+      const qCarried = qF.clone().multiply(qHr), qHand = turned ? Rh.clone().multiply(qHr) : qCarried.clone();
+      const delta = qHand.clone().multiply(qCarried.clone().invert()), ang = 2 * Math.acos(Math.min(1, Math.abs(delta.w)));
+      if (ang > SHAPE4_WRIST_LIMIT) qHand.copy(qCarried).slerp(qHand, SHAPE4_WRIST_LIMIT / ang);
+      const Hw = new THREE.Matrix4().compose(Wd, qHand, hScale);
+      H.matrix.copy(Fw).invert().multiply(Hw);
+      F.updateMatrixWorld(true);
+    };
+    // ---------- the fingers: Trigger the index finger, Grip the outer finger, thumbstick / A / X the thumb ----------
+    shape4Curl = function (Sx, I) {
+      const vr = renderer.xr.isPresenting;
+      Sx.r5c = Sx.r5c || { L: { t: 0, g: 0, b: 0 }, R: { t: 0, g: 0, b: 0 } };
+      for (const sd of ['L', 'R']) {
+        const A = Sx.rig4 && Sx.rig4[sd]; if (!A) continue;
+        let ct = 0, cg = 0, cb = 0;
+        if (I && I === monMe && vr) {
+          try {
+            const c = controllers.find((cc) => cc.userData.inputSource?.handedness === (sd === 'R' ? 'right' : 'left'));
+            const bs = (c && c.userData.inputSource && c.userData.inputSource.gamepad && c.userData.inputSource.gamepad.buttons) || [];
+            const val = (b) => (b ? (b.value || (b.pressed ? 1 : 0)) : 0), on = (b) => !!(b && (b.pressed || b.touched));
+            ct = val(bs[0]); cg = val(bs[1]); cb = on(bs[3]) || on(bs[4]) ? 1 : 0;
+          } catch (e) { }
+        } else {
+          try { const C = I && I.curlS && I.curlS[sd]; if (C) { ct = +C.trig || 0; cg = +C.grip || 0; cb = +C.thumb || 0; } } catch (e) { }
+        }
+        const s = Sx.r5c[sd];
+        s.t += (ct - s.t) * 0.35; s.g += (cg - s.g) * 0.35; s.b += (cb - s.b) * 0.35;   // (smoothly)
+        const amt = { thumb: s.b, inner: s.t, outer: s.g };
+        for (const f of A.fingers) {
+          const r = f.b.userData.rest; if (!r) continue;
+          const c = THREE.MathUtils.clamp(amt[f.role] || 0, 0, 1);
+          f.b.quaternion.copy(r.q); if (c > 0.001) f.b.quaternion.multiply(_r5Q[1].setFromAxisAngle(_s4X, f.sign * f.max * c));
+        }
+        A.H.updateMatrixWorld(true);
+      }
+    };
+    // which monster each copy follows (for its grip frames and its fingers)
+    {
+      const baseFollow5 = shapeFollow;
+      shapeFollow = function (S, I, mode, map) { if (S) S._r4I = I; return baseFollow5(S, I, mode, map); };
+    }
+    // your eyes as THE SHAPE: lowered with his smaller size
+    {
+      const baseEye5 = shapeEyeHeight;
+      shapeEyeHeight = function () {
+        const v = baseEye5(); if (!SHAPE.rig4) return v;
+        const L = SHAPE4_LIFT * JK_HEIGHT;
+        return (v - L) * SHAPE4_BODY_SCALE + L;
+      };
+    }
+    // ---------- 4. the test dummies' heads: a hit zone the size of the head ----------
+    const DSV_HEADSHAPE = new WeakMap();
+    function dsvHeadShape(inst) {
+      const mesh = inst.mesh, sk = mesh && mesh.skeleton, head = inst.bones && inst.bones.head;
+      if (!sk || !head) return null;
+      const geo = mesh.geometry, P = geo.attributes.position, SI = geo.attributes.skinIndex, SW = geo.attributes.skinWeight;
+      if (!P || !SI || !SW) return null;
+      if (DSV_HEADSHAPE.has(P)) return DSV_HEADSHAPE.get(P);
+      const hi = sk.bones.indexOf(head); if (hi < 0) return null;
+      const inHead = new Set(); sk.bones.forEach((b, i) => { for (let o = b; o; o = o.parent) { if (o === head) { inHead.add(i); break; } if (o === mesh) break; } });
+      const inv = sk.boneInverses[hi], v = new THREE.Vector3(), pts = [];
+      let y0 = Infinity, y1 = -Infinity, cx = 0, cz = 0;
+      for (let i = 0; i < P.count; i++) {
+        let w = 0; for (let c = 0; c < 4; c++) if (inHead.has(SI.getComponent(i, c))) w += SW.getComponent(i, c);
+        if (w < 0.5) continue;
+        v.fromBufferAttribute(P, i).applyMatrix4(inv);                          // (in the head bone's own frame)
+        pts.push(v.x, v.y, v.z); cx += v.x; cz += v.z; y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+      }
+      const n = pts.length / 3; if (n < 10) { DSV_HEADSHAPE.set(P, null); return null; }
+      cx /= n; cz /= n;
+      const rr = []; for (let i = 0; i < pts.length; i += 3 * Math.max(1, (n / 400) | 0)) rr.push(Math.hypot(pts[i] - cx, pts[i + 2] - cz));
+      rr.sort((a, b) => a - b);
+      const out = { cx, cz, y0: Math.max(y0, -0.25 * (y1 - y0)), y1: y0 + (y1 - y0) * 0.92, rad: rr[(rr.length * 0.6) | 0] || 0 };
+      DSV_HEADSHAPE.set(P, out);
+      return out;
+    }
+    {
+      const baseSegH = dsvSegment;
+      dsvSegment = function (inst, part, a, b) {
+        if (part === 'H' && inst && inst.bones && inst.bones.head && inst.mesh) {
+          let hs = null; try { hs = dsvHeadShape(inst); } catch (e) { hs = null; }
+          if (hs) {
+            const Hb = inst.bones.head; Hb.updateWorldMatrix(true, false);
+            Hb.localToWorld(a.set(hs.cx, hs.y0, hs.cz)); Hb.localToWorld(b.set(hs.cx, hs.y1, hs.cz));
+            const ws = Hb.getWorldScale(_r5V[11]).x || 1;
+            DSV_REACH.H = THREE.MathUtils.clamp(hs.rad * ws, 0.15, 0.3);         // (as wide as the head)
+            return;
+          }
+        }
+        return baseSegH(inst, part, a, b);
+      };
+    }
+    window.__r122 = { headShape: dsvHeadShape };
+
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
       if (!titleActive) horrorAudio.start(); // backup in case the click handler didn't get to run (on the title screen PLAY starts it)
