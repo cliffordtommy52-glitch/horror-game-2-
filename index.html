@@ -34722,6 +34722,101 @@
     }
     window.__r123 = { controllers: shape6Controllers, ik: shape6ArmIK };
 
+    // =====================================================================
+    //  r124: THE SHAPE's eyes on your eyes, and arms of a survivor's length
+    //  1. Eyes 1-to-1: as THE SHAPE (shape.glb with its own rig) your view is no longer lifted above your real head
+    //     (the MONSTER's raised-eye lift is 0 for him, as for the survivor), so your hands, your headset and his body
+    //     share one height again. Every player's THE SHAPE (yours in the mirror, and everyone else's) is then sized
+    //     to that player's own eyes: his eyes sit exactly on the headset when you stand, his hem stays on the floor
+    //     (sized to your standing height: it follows you up at once and settles down slowly, so crouching to the
+    //     floor doesn't shrink him). The AI's THE SHAPE keeps its size.
+    //  2. Shorter arms: his upper arm and forearm are SHAPE7_ARM_LEN of their modelled length, so with your hands flat
+    //     on the floor they reach straight down instead of bowing the elbows out (past full reach they still stretch
+    //     lengthwise, up to 1.7x of that, as the survivor's do).
+    // =====================================================================
+    const SHAPE7_ARM_LEN = 0.85, SHAPE7_SETTLE = 0.005;
+    const _r7V = [0, 1, 2, 3].map(() => new THREE.Vector3());
+    // 1a. no lift for your view as him
+    {
+      const baseEye7 = shapeEyeHeight;
+      shapeEyeHeight = function () { return SHAPE.rig4 ? SPAWN_HEAD_HEIGHT : baseEye7(); };
+    }
+    // 2. the survivor's arm solve on THE SHAPE's bones, with his arms SHAPE7_ARM_LEN long
+    shape6ArmIK = function (Sx, sd, W, qc) {
+      const A = Sx.rig4 && Sx.rig4[sd]; if (!A || !A.kH || !A.tH) return false;
+      const { U, F, H } = A;
+      for (const b of [U, F, H]) b.matrixAutoUpdate = false;
+      Sx.root.updateMatrixWorld(true);
+      const rl = (b, m) => m.compose(b.userData.rest.p, b.userData.rest.q, _r6One);
+      const Ur = _r6M[0].multiplyMatrices(U.parent.matrixWorld, rl(U, _r6M[3]));
+      const Fr = _r6M[1].multiplyMatrices(F.parent.matrixWorld, rl(F, _r6M[3]));
+      const Hr = _r6M[2].multiplyMatrices(Fr, rl(H, _r6M[3]));
+      const S0 = _r6V[0].setFromMatrixPosition(Ur), W0 = _r6V[1].setFromMatrixPosition(Hr), E0 = _r6V[2].copy(A.eU).applyMatrix4(Ur);
+      Hr.decompose(_r6P, _r6Q[0], _r6S); const qHr = _r6Q[0], hScale = _r6S.clone();
+      const rootQ = Sx.root.getWorldQuaternion(_r6Q[1]), rs = Sx.root.getWorldScale(_r6V[3]).x || 1;
+      const Sh = _r6V[4].copy(S0);
+      if (Sx === shapeCopies.me) Sh.add(_r6V[5].set(A.sign * SHAPE4_FP_WIDEN, 0, -SHAPE4_FP_BACK).applyQuaternion(rootQ).multiplyScalar(rs));
+      // the hand's turn, 1-to-1 with the controller (fingers along its -Y, the back of the hand along its +-X)
+      const K0 = A.kH.clone().applyMatrix4(Hr), T0 = A.tH.clone().applyMatrix4(Hr);
+      const fM = K0.clone().sub(W0), tM = T0.sub(K0);
+      const bM = new THREE.Vector3().crossVectors(fM, tM).multiplyScalar(sd === 'R' ? 1 : -1);
+      const fW = _r6V[6].set(0, -1, 0).applyQuaternion(qc), bW = _r6V[7].set(sd === 'L' ? -1 : 1, 0, 0).applyQuaternion(qc);
+      const qT = shape6Basis(new THREE.Quaternion(), fW, bW), qM = shape6Basis(new THREE.Quaternion(), fM, bM);
+      const qHand = qT.multiply(qM.invert()).multiply(qHr);
+      // shoulder -> elbow -> wrist, on arms SHAPE7_ARM_LEN long
+      const la0 = S0.distanceTo(E0), lb0 = E0.distanceTo(W0);
+      let la = la0 * SHAPE7_ARM_LEN, lb = lb0 * SHAPE7_ARM_LEN;
+      const d0 = _r6V[8].subVectors(W, Sh); let d = Math.max(1e-4, d0.length());
+      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-4), 1, SHAPE6_STRETCH_MAX);
+      la *= k; lb *= k;
+      const kk = SHAPE7_ARM_LEN * k;                                         // (each bone's length against its modelled length)
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = Math.min(la, (la * la - lb * lb + d * d) / (2 * d)), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const pole = _r6V[9].set(A.sign * 0.6, -1, -0.35).applyQuaternion(rootQ);
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = Sh.clone().addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = Sh.clone().addScaledVector(dir, d);
+      const au = E0.clone().sub(S0).normalize(), qU = _r6Q[2].setFromUnitVectors(au, E.clone().sub(Sh).normalize());
+      const Uw = shape5Limb(_r6M[3], S0, Sh, qU, au, kk, SHAPE4_ARM_SLIM).multiply(Ur);
+      U.matrix.copy(U.parent.matrixWorld).invert().multiply(Uw); U.updateMatrixWorld(true);
+      const af = W0.clone().sub(E0).normalize(), qF = _r6Q[3].setFromUnitVectors(af, Wd.clone().sub(E).normalize());
+      const Fw = shape5Limb(_r6M[4], E0, E, qF, af, kk, SHAPE4_ARM_SLIM).multiply(Fr);
+      F.matrix.copy(F.parent.matrixWorld).invert().multiply(Fw);
+      const Hw = new THREE.Matrix4().compose(Wd, qHand, hScale);
+      H.matrix.copy(Fw).invert().multiply(Hw);
+      F.updateMatrixWorld(true);
+      return true;
+    };
+    // 1b. a player's THE SHAPE: sized to that player's eyes, hem on the floor; then his arms solved again at that size
+    {
+      const baseFollow7 = shapeFollow;
+      shapeFollow = function (S, I, mode, map) {
+        const r = baseFollow7(S, I, mode, map);
+        if (S && S.rig4 && mode === 'eyes' && I && I.eye && S.eyeRoot && S.eyeRoot.y > 0.05) {
+          try {
+            const eye = I.eye.getWorldPosition(_r7V[0]);
+            const floor = S.root.position.y, cur = eye.y - floor;
+            if (cur > 0.05) {
+              if (!(S.r7h > 0) || cur > S.r7h) S.r7h = cur; else S.r7h += (cur - S.r7h) * SHAPE7_SETTLE;   // (your standing eye height)
+              const H = THREE.MathUtils.clamp(S.r7h / S.eyeRoot.y, 0.15, 3);
+              S.height = H; S.root.scale.setScalar(H);
+              const off = _r7V[1].copy(S.eyeRoot).multiplyScalar(H).applyQuaternion(S.root.quaternion);
+              S.root.position.x = eye.x - off.x; S.root.position.z = eye.z - off.z;
+              S.root.updateMatrixWorld(true);
+              const fl = srcFist(I, 'L', _r7V[2]), fr = srcFist(I, 'R', _r7V[3]);
+              if (fl) shape4ArmIK(S, 'L', fl);
+              if (fr) shape4ArmIK(S, 'R', fr);
+              S.root.updateMatrixWorld(true);
+            }
+          } catch (e) { if (!shapeFollow.r7W) { shapeFollow.r7W = true; console.warn('[ShapeGLB] eyes / size', e); } }
+        }
+        return r;
+      };
+    }
+    window.__r124 = { armLen: SHAPE7_ARM_LEN };
+
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
       if (!titleActive) horrorAudio.start(); // backup in case the click handler didn't get to run (on the title screen PLAY starts it)
