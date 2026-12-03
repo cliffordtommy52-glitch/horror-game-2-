@@ -34116,7 +34116,7 @@
     }
     function shape4Apply(S, I, onHallowcreek) {
       if (!S || !S.root) return;
-      const on = !!onHallowcreek && SHAPE4.ready;
+      const on = !!onHallowcreek && SHAPE4.ready && !SHAPE.rig4;              // (r121: shape.glb with its own rigged arms is drawn itself)
       if (on && !S.s4) S.s4 = shape4Instance(S);
       shape4HideOld(S, on);
       if (!S.s4) return;
@@ -34160,6 +34160,229 @@
     shape4Load();
     // (for the tests)
     window.__shape4 = { S: SHAPE4, update: () => shape4Update() };
+
+    // =====================================================================
+    //  r121: shape.glb's OWN ARMS (the Blender rig: Body, Head, UpperArm_L/R, Forearm_L/R, Hand_L/R, 3 fingers a hand)
+    //  - When shape.glb carries this rig, nothing is stripped and no stand-in arms are built (SHAPE.sockets is left
+    //    empty, so the dark-blue procedural arms that sat near the floor are gone). His real arms and sleeves are posed
+    //    instead, every frame, onto the same fists the old arms followed (your controllers as the MONSTER, other
+    //    players' hands, the AI's arms; the cutscene's reach and fling): 2-bone IK shoulder -> elbow -> wrist, the elbow
+    //    down, out to its own side and a little back, stretched up to 1.6x when the fist is out of reach (the hand keeps
+    //    its own size), and the fingers curl with Trigger / Grip / thumb (closed round the knife in your hand).
+    //  - The file's arm has no elbow joint (Forearm_L/R starts at the shoulder and UpperArm_L/R covers the chest side),
+    //    so at load the arm skin is re-tied along each arm: the chest side to Body, shoulder to mid-arm to UpperArm,
+    //    mid-arm to the wrist to Forearm, smoothly blended; the elbow is the middle of the arm. Forearm_X is then
+    //    turned about that elbow (its own pivot stays where Blender put it).
+    //  - Your own view: his real arms (only the arms) on your controllers instead of the procedural first-person arms;
+    //    the head and body stay out of your eyes as before, and the mirror shows his whole body.
+    //  - He sits SHAPE4_LIFT of his height higher (the jacket's hem clear of the ground), your eyes lifted to match.
+    //  - Untouched: the kitchen knife stays in his right fist (Hand_R is solved onto it), the HP display stays on your
+    //    left wrist (the left controller, where Hand_L / Forearm_L now are), the head's limits, the AI, the cutscene.
+    //  - With an old-style shape.glb (Mixamo names) everything runs exactly as before.
+    // =====================================================================
+    const SHAPE4_RIG_BONES = ['Body', 'Head', 'UpperArm_L', 'Forearm_L', 'Hand_L', 'UpperArm_R', 'Forearm_R', 'Hand_R'];
+    const SHAPE4_LIFT = 0.035;                                              // (his height: the hem this far off the floor)
+    const SHAPE4_STRETCH_MAX = 1.6, SHAPE4_ELBOW_AT = 0.5;
+    const _r4V = [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector3()), _r4Q = new THREE.Quaternion(), _r4Q2 = new THREE.Quaternion();
+    const _r4M = new THREE.Matrix4(), _r4M2 = new THREE.Matrix4(), _r4S = new THREE.Vector3();
+    const _r4fL = new THREE.Vector3(), _r4fR = new THREE.Vector3();
+    function shape4Smooth(a, b, x) { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+    // the arm skin, re-tied along each arm (see above)
+    function shape4Reweight(sk) {
+      const g = sk.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bones = sk.skeleton.bones;
+      if (!SI || !SW) throw new Error('shape.glb: no skin weights');
+      const id = (n) => bones.findIndex((b) => b.name === n);
+      const bp = (i) => new THREE.Vector3().setFromMatrixPosition(sk.skeleton.boneInverses[i].clone().invert());
+      const body = id('Body'), v = new THREE.Vector3();
+      let moved = 0;
+      for (const sd of ['L', 'R']) {
+        const u = id('UpperArm_' + sd), f = id('Forearm_' + sd), h = id('Hand_' + sd);
+        const S = bp(u), ax = bp(h).sub(S), L2 = ax.lengthSq() || 1;
+        for (let i = 0; i < P.count; i++) {
+          let wa = 0; const d = new Map();
+          for (let c = 0; c < 4; c++) {
+            const j = SI.getComponent(i, c), w = SW.getComponent(i, c); if (!(w > 0)) continue;
+            if (j === u || j === f) wa += w; else d.set(j, (d.get(j) || 0) + w);
+          }
+          if (wa <= 0) continue;
+          const t = v.fromBufferAttribute(P, i).sub(S).dot(ax) / L2;
+          const fu = shape4Smooth(-0.25, 0.08, t), ff = shape4Smooth(SHAPE4_ELBOW_AT - 0.12, SHAPE4_ELBOW_AT + 0.12, t);
+          d.set(body, (d.get(body) || 0) + wa * (1 - fu));
+          d.set(u, (d.get(u) || 0) + wa * fu * (1 - ff));
+          d.set(f, (d.get(f) || 0) + wa * fu * ff);
+          const top = [...d.entries()].filter((e) => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
+          const sum = top.reduce((s, e) => s + e[1], 0) || 1;
+          for (let c = 0; c < 4; c++) { SI.setComponent(i, c, top[c] ? top[c][0] : 0); SW.setComponent(i, c, top[c] ? top[c][1] / sum : 0); }
+          moved++;
+        }
+      }
+      SI.needsUpdate = true; SW.needsUpdate = true;
+      console.log('[ShapeGLB] rigged arms: ' + moved + ' arm vertices re-tied (chest -> Body, upper arm -> UpperArm, forearm -> Forearm)');
+    }
+    // the copy your own eyes see: only his arms (upper arm, forearm, hand, fingers)
+    function shape4ArmsOnlyGeometry(sk) {
+      const g = sk.geometry, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, I = g.index, n = g.attributes.position.count;
+      const arm = sk.skeleton.bones.map((b) => b.name !== 'Body' && b.name !== 'Head');
+      const isArm = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { let w = 0; for (let c = 0; c < 4; c++) { const wt = SW.getComponent(i, c); if (wt > 0 && arm[SI.getComponent(i, c)]) w += wt; } isArm[i] = w > 0.5 ? 1 : 0; }
+      const out = [];
+      if (I) { for (let k = 0; k < I.count; k += 3) { const a = I.getX(k), b = I.getX(k + 1), c = I.getX(k + 2); if (isArm[a] && isArm[b] && isArm[c]) out.push(a, b, c); } }
+      else { for (let k = 0; k < n; k += 3) if (isArm[k] && isArm[k + 1] && isArm[k + 2]) out.push(k, k + 1, k + 2); }
+      const geo = g.clone(); geo.setIndex(out);
+      return geo;
+    }
+    // the fingers of each hand: thumb (tip nearest his middle), inner, outer; base and tip bones; which way each closes
+    function shape4FingerList(byName) {
+      const out = { L: [], R: [] }, bodyX = byName.Body.getWorldPosition(new THREE.Vector3()).x;
+      for (const sd of ['L', 'R']) {
+        const H = byName['Hand_' + sd], wrist = H.getWorldPosition(new THREE.Vector3());
+        const chains = H.children.filter((c) => c.isBone).map((base) => ({ base, tip: base.children.find((c) => c.isBone) || null }));
+        for (const ch of chains) ch.out = Math.abs((ch.tip || ch.base).getWorldPosition(new THREE.Vector3()).x - bodyX);
+        chains.sort((a, b) => a.out - b.out);
+        chains.forEach((ch, i) => {
+          const role = i === 0 ? 'thumb' : i === 1 ? 'inner' : 'outer';
+          const lenB = ch.tip ? Math.max(0.02, ch.tip.position.length()) : 0.1;
+          const sign = ch.tip ? shape4CurlSign(ch.tip, lenB * 0.6, wrist) : shape4CurlSign(ch.base, lenB, wrist);
+          out[sd].push({ name: ch.base.name, role, sign, max: SHAPE4_CURL[0] });
+          if (ch.tip) out[sd].push({ name: ch.tip.name, role, sign, max: SHAPE4_CURL[1] });
+        });
+      }
+      return out;
+    }
+    {
+      const basePrep4 = shapePrepare;
+      shapePrepare = function (gltf) {
+        let sk = null; if (gltf && gltf.scene) gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+        const names = sk ? sk.skeleton.bones.map((b) => b.name) : [];
+        if (!SHAPE4_RIG_BONES.every((n) => names.includes(n))) return basePrep4(gltf);   // (an old-style shape.glb: as before)
+        shape4Reweight(sk);
+        const r = basePrep4(gltf);
+        SHAPE.rig4 = true;
+        SHAPE.sockets = null;                                                  // (no stand-in arms: his own are used)
+        const byName = {}; gltf.scene.traverse((o) => { if (o.isBone) byName[o.name] = o; });
+        gltf.scene.updateMatrixWorld(true);
+        const body = byName.Body.getWorldPosition(new THREE.Vector3());
+        SHAPE.cx = body.x; SHAPE.cz = body.z;                                  // (centred on his body, not his outstretched arms)
+        SHAPE_EYE_MODEL.copy(SHAPE4_EYE);                                      // (his eyes: just behind the mask's eye holes)
+        SHAPE.fingers4 = shape4FingerList(byName);
+        SHAPE.fpGeo = shape4ArmsOnlyGeometry(sk);
+        console.log('[ShapeGLB] rigged arms on: 2-bone IK on UpperArm / Forearm / Hand, fingers curl; lifted ' + SHAPE4_LIFT + ' of his height');
+        return r;
+      };
+    }
+    // each copy: lifted, and its arms measured at rest
+    {
+      const baseInst4 = shapeInstance;
+      shapeInstance = function (firstPerson) {
+        const I = baseInst4(firstPerson);
+        if (!SHAPE.rig4) return I;
+        I.fit.position.y += SHAPE4_LIFT; if (I.eyeRoot) I.eyeRoot.y += SHAPE4_LIFT;
+        I.root.updateMatrixWorld(true);
+        I.rig4 = {};
+        for (const sd of ['L', 'R']) {
+          const U = I.byName['UpperArm_' + sd], F = I.byName['Forearm_' + sd], H = I.byName['Hand_' + sd];
+          if (!U || !F || !H) continue;
+          const S0 = U.getWorldPosition(new THREE.Vector3()), W0 = H.getWorldPosition(new THREE.Vector3());
+          const E0 = S0.clone().lerp(W0, SHAPE4_ELBOW_AT);
+          const fingers = ((SHAPE.fingers4 && SHAPE.fingers4[sd]) || []).map((f) => ({ ...f, b: I.byName[f.name] })).filter((f) => f.b);
+          const knuckle = fingers.length ? fingers[0].b.getWorldPosition(new THREE.Vector3()) : H.localToWorld(new THREE.Vector3(0, 0.1, 0));
+          const grip = W0.clone().lerp(knuckle, 0.7);
+          I.rig4[sd] = { U, F, H, fingers, sign: sd === 'L' ? 1 : -1, eU: U.worldToLocal(E0.clone()), eF: F.worldToLocal(E0.clone()), gH: H.worldToLocal(grip.clone()) };
+        }
+        return I;
+      };
+    }
+    // ---------- 2-bone IK: shoulder -> elbow -> wrist, the grip on the target ----------
+    function shape4ArmIK(Sx, sd, target) {
+      const A = Sx.rig4 && Sx.rig4[sd]; if (!A || !target) return;
+      const { U, F, H } = A;
+      for (const b of [U, F, H]) { const r = b.userData.rest; if (r) { b.position.copy(r.p); b.quaternion.copy(r.q); } b.scale.set(1, 1, 1); }
+      Sx.root.updateMatrixWorld(true);
+      const S0 = U.getWorldPosition(_r4V[0]), E0 = U.localToWorld(_r4V[1].copy(A.eU)), W0 = H.getWorldPosition(_r4V[2]);
+      const G0 = H.localToWorld(_r4V[3].copy(A.gH)), gl = G0.distanceTo(W0);
+      // the wrist goes where the grip lands (the grip just beyond it, along the reach)
+      const reach = _r4V[4].subVectors(target, S0); if (reach.lengthSq() < 1e-10) return;
+      const Wt = _r4V[5].copy(target).addScaledVector(reach.normalize(), -gl);
+      let la = S0.distanceTo(E0), lb = E0.distanceTo(W0);
+      const d0 = _r4V[4].subVectors(Wt, S0); let d = d0.length(); if (d < 1e-6) return;
+      const k = THREE.MathUtils.clamp(d / ((la + lb) * 0.999), 1, SHAPE4_STRETCH_MAX);
+      la *= k; lb *= k;
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = (la * la - lb * lb + d * d) / (2 * d), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const pole = _r4V[6].set(A.sign * 0.6, -1, -0.35).applyQuaternion(Sx.root.getWorldQuaternion(_r4Q));
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = _r4V[7].copy(S0).addScaledVector(dir, x).addScaledVector(pole, h);
+      // the upper arm: turned about the shoulder (its own pivot), stretched with the reach
+      shapeAim(U, E0.clone().sub(S0), E.clone().sub(S0));
+      U.scale.setScalar(k); U.updateMatrixWorld(true);
+      const E1 = U.localToWorld(A.eU.clone());
+      const Wd = S0.clone().addScaledVector(dir, d);
+      // the forearm: turned about the elbow (its pivot is at the shoulder): its rest frame carried rigidly elbow to elbow
+      _r4Q.setFromUnitVectors(W0.clone().sub(E0).normalize(), Wd.sub(E1).normalize());
+      _r4S.set(k, k, k);
+      const t = E1.clone().sub(E0.clone().multiplyScalar(k).applyQuaternion(_r4Q));
+      _r4M.compose(t, _r4Q, _r4S);
+      _r4M.multiply(F.matrixWorld);                                          // (F is at rest here)
+      _r4M2.copy(F.parent.matrixWorld).invert().multiply(_r4M);
+      _r4M2.decompose(F.position, F.quaternion, F.scale);
+      F.updateMatrixWorld(true);
+      H.scale.setScalar(1 / k); H.updateMatrixWorld(true);                   // (the hand keeps its own size)
+    }
+    // the fingers, by that monster's Trigger / Grip / thumb (closed round the knife in your hand)
+    function shape4Curl(Sx, I) {
+      for (const sd of ['L', 'R']) {
+        const A = Sx.rig4 && Sx.rig4[sd]; if (!A) continue;
+        let ct = 0, cg = 0, cb = 0;
+        try { const C = I && I.curlS && I.curlS[sd]; if (C) { ct = +C.trig || 0; cg = +C.grip || 0; cb = +C.thumb || 0; } } catch (e) { }
+        try { if (I && I === monMe && sd === 'R' && MCH.state === 'hand') ct = cg = cb = 1; } catch (e) { }
+        const amt = { thumb: Math.max(cb, cg), inner: Math.max(ct, cg), outer: cg };
+        for (const f of A.fingers) {
+          const r = f.b.userData.rest; if (!r) continue;
+          const c = THREE.MathUtils.clamp(amt[f.role] || 0, 0, 1);
+          f.b.quaternion.copy(r.q); if (c > 0.001) f.b.quaternion.multiply(_r4Q2.setFromAxisAngle(_s4X, f.sign * f.max * c));
+        }
+        A.H.updateMatrixWorld(true);
+      }
+    }
+    // the solver everyone calls (the follow pass and the police cutscene)
+    {
+      const baseArm4 = shapeArm;
+      shapeArm = function (Sx, sd, target, upW) {
+        if (Sx && Sx.rig4) return shape4ArmIK(Sx, sd, target);
+        return baseArm4(Sx, sd, target, upW);
+      };
+    }
+    // after every other step of the follow (your own copy's reset to bind pose included): his arms, fingers, your view
+    {
+      const baseFollow4 = shapeFollow;
+      shapeFollow = function (S, I, mode, map) {
+        const r = baseFollow4(S, I, mode, map);
+        if (S && S.rig4) {
+          try {
+            const fl = srcFist(I, 'L', _r4fL), fr = srcFist(I, 'R', _r4fR);
+            if (fl) shape4ArmIK(S, 'L', fl);
+            if (fr) shape4ArmIK(S, 'R', fr);
+            shape4Curl(S, I);
+            S.root.updateMatrixWorld(true);
+            if (S === shapeCopies.me && S.fp) { S.fp.visible = true; S.fp.layers.set(0); }   // (his real arms, in your eyes)
+          } catch (e) { if (!shapeFollow.r4W) { shapeFollow.r4W = true; console.warn('[ShapeGLB] rigged arms', e); } }
+        }
+        return r;
+      };
+    }
+    // the procedural first-person arms stand down: his real arms are on your controllers
+    {
+      const baseSfpActive = sfpActive;
+      sfpActive = function () { if (SHAPE.rig4) return false; return baseSfpActive(); };
+    }
+    // your eyes as THE SHAPE: lifted with him
+    {
+      const baseEye4 = shapeEyeHeight;
+      shapeEyeHeight = function () { return baseEye4() + (SHAPE.rig4 ? SHAPE4_LIFT * JK_HEIGHT : 0); };
+    }
+    window.__shapeRig4 = { ik: shape4ArmIK, curl: shape4Curl };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
