@@ -34400,7 +34400,7 @@
     //  4. Test dummies: the head's hit zone now runs from its neck to the top of its (big) head and is as wide as the
     //     head, measured on the model, so a slash through the head cuts it off and it drops like the arms do.
     // =====================================================================
-    const SHAPE4_BODY_SCALE = 0.88, SHAPE4_ARM_SLIM = 0.74, SHAPE4_FP_WIDEN = 0.05, SHAPE4_FP_BACK = 0.02;
+    const SHAPE4_BODY_SCALE = 0.88, SHAPE4_ARM_SLIM = 0.9, SHAPE4_FP_WIDEN = 0.05, SHAPE4_FP_BACK = 0.02;
     const SHAPE4_HAND_TILT = 0.3, SHAPE4_WRIST_LIMIT = 1.2;
     const _r5V = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(() => new THREE.Vector3()), _r5One = new THREE.Vector3(1, 1, 1);
     const _r5M = [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Matrix4()), _r5Q = [0, 1, 2, 3, 4].map(() => new THREE.Quaternion());
@@ -34601,6 +34601,126 @@
       };
     }
     window.__r122 = { headShape: dsvHeadShape };
+
+    // =====================================================================
+    //  r123: THE SHAPE's arms driven exactly like the SURVIVOR's
+    //  - Your own copy and other players' copies: each arm now takes the very same inputs the survivor's arm takes:
+    //    the controller's wrist point (SURVIVOR_WRIST on your hand model, or on their sent hand pose) and the
+    //    controller's own rotation. Hand_L / Hand_R sit on that wrist point and turn 1-to-1 with the controller, with
+    //    the survivor's bone-axis offset: the fingers along the controller's grip-frame -Y, the back of the hand along
+    //    its +X (right) / -X (left). No wrist limit: twist and tilt your wrist and his hand (and the knife in it) follow.
+    //  - The arm: the survivor's 2-bone solve: shoulder -> elbow -> that wrist, the same elbow pole (down, out to its
+    //    side and back), the same reach (both bones stretch lengthwise up to 1.7x when the controller is further away),
+    //    so his hands stay on your controllers wherever you put them: down on the floor as you push off and swing
+    //    yourself along with Gorilla locomotion, out wide, or overhead. (The locomotion itself was already the same
+    //    physics as the survivor's in the MONSTER role: only your view is lifted; it's left exactly as it is.)
+    //  - Slightly fuller arms: SHAPE4_ARM_SLIM raised (0.74 -> 0.9), on every copy.
+    //  - The AI and the police cutscene (no controllers) keep the r122 solver onto the monster's fists.
+    // =====================================================================
+    const SHAPE6_STRETCH_MAX = 1.7;                                          // (the survivor's: rigStretch up to 1.7x)
+    const _r6V = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(() => new THREE.Vector3()), _r6M = [0, 1, 2, 3, 4, 5].map(() => new THREE.Matrix4());
+    const _r6Q = [0, 1, 2, 3, 4].map(() => new THREE.Quaternion()), _r6One = new THREE.Vector3(1, 1, 1), _r6S = new THREE.Vector3(), _r6P = new THREE.Vector3();
+    // the controller poses for one copy: { L: { W, q }, R: { W, q } } (null for a hand that isn't tracked)
+    function shape6Controllers(S, I) {
+      const out = { L: null, R: null };
+      try {
+        if (I && I === monMe && renderer.xr.isPresenting) {
+          for (let i = 0; i < 2; i++) {
+            const src = controllers[i] && controllers[i].userData.inputSource, hd = src && src.handedness;
+            if (!hd || !hands[i] || !hands[i].tracked || hands[i].goreHid) continue;
+            const key = hd === 'left' ? 'L' : 'R';
+            hands[i].model.group.updateMatrixWorld(true);
+            let wl = SURVIVOR_WRIST; try { const sa = survivorArms && survivorArms.sides && survivorArms.sides[i]; if (sa && sa.wristLocal) wl = sa.wristLocal; } catch (e) { }
+            const W = wl.clone().applyMatrix4(hands[i].model.group.matrixWorld);   // the controller's wrist (as the survivor's)
+            const q = hands[i].follower.getWorldQuaternion(new THREE.Quaternion());
+            out[key] = { W, q };
+          }
+          return out;
+        }
+        if (I) {
+          for (const r of netPeers().values()) {
+            if (!r || r.monGlb !== I || !r.st || !r.st.vr) continue;
+            for (let k = 0; k < 2; k++) {
+              const H = r.hand && r.hand[k]; if (!H || !H.ok) continue;
+              const sc = (r.paws && r.paws[k] && r.paws[k].root) ? r.paws[k].root.scale : _r6One;
+              _r6M[5].compose(H.p, H.q, sc);
+              out[k === 0 ? 'L' : 'R'] = { W: SURVIVOR_WRIST.clone().applyMatrix4(_r6M[5]), q: H.q.clone() };   // (as their survivor's wrist)
+            }
+            break;
+          }
+        }
+      } catch (e) { }
+      return out;
+    }
+    function shape6Basis(out, f, b) {
+      const X = _r6V[10].copy(f).normalize(), Y = _r6V[11].copy(b).addScaledVector(X, -b.dot(X));
+      if (Y.lengthSq() < 1e-10) Y.set(0, 1, 0).addScaledVector(X, -X.y);
+      Y.normalize();
+      return out.setFromRotationMatrix(_r6M[4].makeBasis(X, Y, new THREE.Vector3().crossVectors(X, Y)));
+    }
+    // the survivor's arm, on THE SHAPE's bones: wrist on W, hand turned with q
+    function shape6ArmIK(Sx, sd, W, qc) {
+      const A = Sx.rig4 && Sx.rig4[sd]; if (!A || !A.kH || !A.tH) return false;
+      const { U, F, H } = A;
+      for (const b of [U, F, H]) b.matrixAutoUpdate = false;
+      Sx.root.updateMatrixWorld(true);
+      const rl = (b, m) => m.compose(b.userData.rest.p, b.userData.rest.q, _r6One);
+      const Ur = _r6M[0].multiplyMatrices(U.parent.matrixWorld, rl(U, _r6M[3]));
+      const Fr = _r6M[1].multiplyMatrices(F.parent.matrixWorld, rl(F, _r6M[3]));
+      const Hr = _r6M[2].multiplyMatrices(Fr, rl(H, _r6M[3]));
+      const S0 = _r6V[0].setFromMatrixPosition(Ur), W0 = _r6V[1].setFromMatrixPosition(Hr), E0 = _r6V[2].copy(A.eU).applyMatrix4(Ur);
+      Hr.decompose(_r6P, _r6Q[0], _r6S); const qHr = _r6Q[0], hScale = _r6S.clone();
+      const rootQ = Sx.root.getWorldQuaternion(_r6Q[1]), rs = Sx.root.getWorldScale(_r6V[3]).x || 1;
+      const Sh = _r6V[4].copy(S0);
+      if (Sx === shapeCopies.me) Sh.add(_r6V[5].set(A.sign * SHAPE4_FP_WIDEN, 0, -SHAPE4_FP_BACK).applyQuaternion(rootQ).multiplyScalar(rs));
+      // the hand's turn, 1-to-1 with the controller (the survivor's axis offset: fingers -Y, back of the hand +-X)
+      const K0 = A.kH.clone().applyMatrix4(Hr), T0 = A.tH.clone().applyMatrix4(Hr);
+      const fM = K0.clone().sub(W0), tM = T0.sub(K0);
+      const bM = new THREE.Vector3().crossVectors(fM, tM).multiplyScalar(sd === 'R' ? 1 : -1);   // (the back of his hand, from fingers and thumb)
+      const fW = _r6V[6].set(0, -1, 0).applyQuaternion(qc), bW = _r6V[7].set(sd === 'L' ? -1 : 1, 0, 0).applyQuaternion(qc);
+      const qT = shape6Basis(new THREE.Quaternion(), fW, bW), qM = shape6Basis(new THREE.Quaternion(), fM, bM);
+      const qHand = qT.multiply(qM.invert()).multiply(qHr);
+      // shoulder -> elbow -> wrist (the survivor's reach and pole)
+      let la = S0.distanceTo(E0), lb = E0.distanceTo(W0);
+      const d0 = _r6V[8].subVectors(W, Sh); let d = Math.max(1e-4, d0.length());
+      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-4), 1, SHAPE6_STRETCH_MAX);
+      la *= k; lb *= k;
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = Math.min(la, (la * la - lb * lb + d * d) / (2 * d)), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const pole = _r6V[9].set(A.sign * 0.6, -1, -0.35).applyQuaternion(rootQ);
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = Sh.clone().addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = Sh.clone().addScaledVector(dir, d);
+      const au = E0.clone().sub(S0).normalize(), qU = _r6Q[2].setFromUnitVectors(au, E.clone().sub(Sh).normalize());
+      const Uw = shape5Limb(_r6M[3], S0, Sh, qU, au, k, SHAPE4_ARM_SLIM).multiply(Ur);
+      U.matrix.copy(U.parent.matrixWorld).invert().multiply(Uw); U.updateMatrixWorld(true);
+      const af = W0.clone().sub(E0).normalize(), qF = _r6Q[3].setFromUnitVectors(af, Wd.clone().sub(E).normalize());
+      const Fw = shape5Limb(_r6M[4], E0, E, qF, af, k, SHAPE4_ARM_SLIM).multiply(Fr);
+      F.matrix.copy(F.parent.matrixWorld).invert().multiply(Fw);
+      const Hw = new THREE.Matrix4().compose(Wd, qHand, hScale);
+      H.matrix.copy(Fw).invert().multiply(Hw);
+      F.updateMatrixWorld(true);
+      return true;
+    }
+    // every solve on a copy with controllers goes the survivor's way; the rest as before
+    {
+      const baseIK6 = shape4ArmIK;
+      shape4ArmIK = function (Sx, sd, target) {
+        const c = Sx && Sx._r6 && Sx._r6[sd];
+        if (c && shape6ArmIK(Sx, sd, c.W, c.q)) return;
+        return baseIK6(Sx, sd, target);
+      };
+    }
+    {
+      const baseFollow6 = shapeFollow;
+      shapeFollow = function (S, I, mode, map) {
+        if (S && S.rig4) { try { S._r6 = shape6Controllers(S, I); } catch (e) { S._r6 = null; } }
+        return baseFollow6(S, I, mode, map);
+      };
+    }
+    window.__r123 = { controllers: shape6Controllers, ik: shape6ArmIK };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
