@@ -34850,7 +34850,7 @@
     //     where his right hand is solved to; the HP display stays on your left controller, where his left wrist and
     //     forearm now are.
     // =====================================================================
-    const SL2_URLS = ['./Summer-camp-slasher_ZsdtKi.glb', './Summer-camp-slasher.glb'];
+    const SL2_URLS = ['./Summer-camp-slasher_RNHMmS.glb', './Summer-camp-slasher_ZsdtKi.glb', './Summer-camp-slasher.glb'];   // (r128: RNHMmS first)
     const SL2_EYE = new THREE.Vector3(0.0, 1.29, -0.08);                     // (measured: just behind the mask's eye holes, mesh units)
     const SL2_LIFT = 0.02, SL2_ARM_LEN = 0.75, SL2_STRETCH_MAX = 1.7, SL2_SETTLE = 0.005, SL2_CURL = [0.9, 1.0];
     const SL2_HEAD_LIM = { pitch: 0.7, yaw: 1.1, roll: 0.35 };
@@ -35427,6 +35427,388 @@
       };
     }
     window.__r126 = { ratio: () => shape8SurvivorRatio() };
+
+    // =====================================================================
+    //  r127: THE SHAPE's eyes and shoulders; the Summer Camp Slasher's new model wherever the slasher appears
+    //  1. THE SHAPE, first person: his size and place now come straight from your headset (your own copy: the camera;
+    //     other players': their head), not from the hidden monster.glb's eye, and he stands SHAPE9_RAISE of his height
+    //     higher, so the camera sits at the mask's eye holes instead of above the forehead.
+    //  2. THE SHAPE's shoulders: the upper arm turns about a shoulder joint SHAPE9_SHOULDER_IN of the arm's length
+    //     further in (where the sleeve meets the torso), and the top of the sleeve (the shoulder pad, out to the sleeve's
+    //     own width) now goes with the upper arm instead of staying on the chest. So with the 2-bone IK the whole upper
+    //     arm and shoulder swing round to follow your reach, not just the forearm.
+    //  3. SUMMER CAMP SLASHER: the new rigged model (Summer-camp-slasher_ZsdtKi.glb, r125) now stands in for
+    //     monster.glb wherever the Summer Camp Slasher appears: the Camp, the graveyard, the mine, the waiting room
+    //     and the dev room, for the AI, for you as the MONSTER and for other players (THE SHAPE stays THE SHAPE on
+    //     Hallowcreek and for anyone who picked him). Same treatment as THE SHAPE: eyes on your headset (no lift),
+    //     the survivor's arm IK with 1-to-1 wrists, fingers curling forward into the palm about each hand's knuckle
+    //     axis, the machete locked into his right palm, the HP display on your left wrist (his left forearm).
+    //     SL2_MAPS lists where he's used.
+    // =====================================================================
+    const SHAPE9_RAISE = 0.03, SHAPE9_SHOULDER_IN = 0.3;
+    const SL2_MAPS = ['camp', 'graveyard', 'mine', 'waiting'];
+    const _r9V = [0, 1, 2, 3, 4].map(() => new THREE.Vector3());
+    // ---------- 1. THE SHAPE: sized and placed from the headset ----------
+    {
+      const baseFollow9 = shapeFollow;
+      shapeFollow = function (S, I, mode, map) {
+        const r = baseFollow9(S, I, mode, map);
+        if (!(S && S.rig4 && mode === 'eyes' && S.eyeRoot && S.eyeRoot.y > 0.05)) return r;
+        try {
+          let eye = null;
+          if (S === shapeCopies.me && renderer.xr.isPresenting) eye = camera.getWorldPosition(_r9V[0]);
+          else { for (const p of netPeers().values()) if (p && p.shapeGlb === S && p.pos) { eye = _r9V[0].copy(p.pos); break; } }
+          if (!eye) return r;
+          const floor = floorUnder(map, eye.x, eye.z), cur = eye.y - floor;
+          if (!(cur > 0.05)) return r;
+          if (!(S.r9h > 0) || cur > S.r9h) S.r9h = cur; else S.r9h += (cur - S.r9h) * SHAPE7_SETTLE;   // (your standing eye height)
+          const H = THREE.MathUtils.clamp(S.r9h / S.eyeRoot.y, 0.15, 3);
+          S.height = H; S.root.scale.setScalar(H);
+          const off = _r9V[1].copy(S.eyeRoot).multiplyScalar(H).applyQuaternion(S.root.quaternion);
+          S.root.position.set(eye.x - off.x, floor + SHAPE9_RAISE * H, eye.z - off.z);
+          S.root.updateMatrixWorld(true);
+          const fl = srcFist(I, 'L', _r9V[2]), fr = srcFist(I, 'R', _r9V[3]);
+          if (fl) shape4ArmIK(S, 'L', fl);
+          if (fr) shape4ArmIK(S, 'R', fr);
+          S.root.updateMatrixWorld(true);
+        } catch (e) { if (!shapeFollow.r9W) { shapeFollow.r9W = true; console.warn('[ShapeGLB] headset eyes', e); } }
+        return r;
+      };
+    }
+    // ---------- 2a. THE SHAPE: the top of each sleeve goes with the upper arm (measured at load) ----------
+    {
+      const basePrep9 = shapePrepare;
+      shapePrepare = function (gltf) {
+        const r = basePrep9(gltf);
+        if (!SHAPE.rig4) return r;
+        try {
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          const g = sk.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bones = sk.skeleton.bones;
+          const id = (n) => bones.findIndex((b) => b.name === n), bp = (i) => new THREE.Vector3().setFromMatrixPosition(sk.skeleton.boneInverses[i].clone().invert());
+          const body = id('Body'), v = new THREE.Vector3(), c = new THREE.Vector3();
+          let moved = 0;
+          for (const sd of ['L', 'R']) {
+            const u = id('UpperArm_' + sd), f = id('Forearm_' + sd), h = id('Hand_' + sd); if (u < 0 || f < 0 || h < 0 || body < 0) continue;
+            const S = bp(u), ax = bp(h).sub(S), L2 = ax.lengthSq() || 1, axn = ax.clone().normalize();
+            // the sleeve's own width: how far the upper arm's skin lies from the arm's line
+            const rr = [];
+            for (let i = 0; i < P.count; i += 2) {
+              let wa = 0; for (let k = 0; k < 4; k++) { const j = SI.getComponent(i, k); if (j === u || j === f) wa += SW.getComponent(i, k); }
+              if (wa < 0.6) continue;
+              v.fromBufferAttribute(P, i).sub(S); const t = v.dot(ax) / L2; if (t < 0.05 || t > 0.5) continue;
+              rr.push(v.addScaledVector(axn, -v.dot(axn)).length());
+            }
+            rr.sort((a, b) => a - b);
+            const R = (rr.length ? rr[(rr.length * 0.5) | 0] : 0.1) * 1.35;
+            for (let i = 0; i < P.count; i++) {
+              let wb = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === body) wb += SW.getComponent(i, k);
+              if (wb <= 0) continue;
+              v.fromBufferAttribute(P, i).sub(S); const t = v.dot(ax) / L2; if (t > 0.1 || t < -0.7) continue;
+              c.copy(v).addScaledVector(axn, -v.dot(axn)); const rad = c.length();
+              const gk = shape4Smooth(-0.6, -0.3, t) * (1 - shape4Smooth(R * 0.85, R * 1.15, rad));
+              if (gk <= 0.001) continue;
+              const m = wb * gk, d = new Map();
+              for (let k = 0; k < 4; k++) { const j = SI.getComponent(i, k), w = SW.getComponent(i, k); if (w > 0) d.set(j, (d.get(j) || 0) + w); }
+              d.set(body, d.get(body) - m); d.set(u, (d.get(u) || 0) + m);
+              const top = [...d.entries()].filter((e) => e[1] > 1e-5).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((s, e) => s + e[1], 0) || 1;
+              for (let k = 0; k < 4; k++) { SI.setComponent(i, k, top[k] ? top[k][0] : 0); SW.setComponent(i, k, top[k] ? top[k][1] / sum : 0); }
+              moved++;
+            }
+          }
+          SI.needsUpdate = true; SW.needsUpdate = true;
+          console.log('[ShapeGLB] shoulders: ' + moved + ' sleeve-top vertices go with the upper arm');
+        } catch (e) { console.warn('[ShapeGLB] shoulders', e); }
+        return r;
+      };
+    }
+    // ---------- 2b. THE SHAPE's arm solve with the shoulder joint further in ----------
+    shape6ArmIK = function (Sx, sd, W, qc) {
+      const A = Sx.rig4 && Sx.rig4[sd]; if (!A || !A.kH || !A.tH) return false;
+      const { U, F, H } = A;
+      for (const b of [U, F, H]) b.matrixAutoUpdate = false;
+      Sx.root.updateMatrixWorld(true);
+      const rl = (b, m) => m.compose(b.userData.rest.p, b.userData.rest.q, _r6One);
+      const Ur = _r6M[0].multiplyMatrices(U.parent.matrixWorld, rl(U, _r6M[3]));
+      const Fr = _r6M[1].multiplyMatrices(F.parent.matrixWorld, rl(F, _r6M[3]));
+      const Hr = _r6M[2].multiplyMatrices(Fr, rl(H, _r6M[3]));
+      const Sb = _r6V[0].setFromMatrixPosition(Ur), W0 = _r6V[1].setFromMatrixPosition(Hr), E0 = _r6V[2].copy(A.eU).applyMatrix4(Ur);
+      const S0 = Sb.clone().addScaledVector(W0.clone().sub(Sb), -SHAPE9_SHOULDER_IN);   // (the real shoulder joint: further in)
+      Hr.decompose(_r6P, _r6Q[0], _r6S); const qHr = _r6Q[0], hScale = _r6S.clone();
+      const rootQ = Sx.root.getWorldQuaternion(_r6Q[1]), rs = Sx.root.getWorldScale(_r6V[3]).x || 1;
+      const Sh = _r6V[4].copy(S0);
+      if (Sx === shapeCopies.me) Sh.add(_r6V[5].set(A.sign * SHAPE4_FP_WIDEN, 0, -SHAPE4_FP_BACK).applyQuaternion(rootQ).multiplyScalar(rs));
+      const K0 = A.kH.clone().applyMatrix4(Hr), T0 = A.tH.clone().applyMatrix4(Hr);
+      const fM = K0.clone().sub(W0), tM = T0.sub(K0);
+      const bM = new THREE.Vector3().crossVectors(fM, tM).multiplyScalar(sd === 'R' ? 1 : -1);
+      const fW = _r6V[6].set(0, -1, 0).applyQuaternion(qc), bW = _r6V[7].set(sd === 'L' ? -1 : 1, 0, 0).applyQuaternion(qc);
+      const qT = shape6Basis(new THREE.Quaternion(), fW, bW), qM = shape6Basis(new THREE.Quaternion(), fM, bM);
+      const qHand = qT.multiply(qM.invert()).multiply(qHr);
+      // shoulder -> elbow -> wrist, at the survivor's proportion of his shoulder's height
+      const la0 = S0.distanceTo(E0), lb0 = E0.distanceTo(W0);
+      const shH = Math.max(1e-3, Sh.y - Sx.root.position.y);
+      const armLen = THREE.MathUtils.clamp((shape8SurvivorRatio() * shH) / Math.max(1e-4, la0 + lb0), 0.3, 1.3);
+      let la = la0 * armLen, lb = lb0 * armLen;
+      const d0 = _r6V[8].subVectors(W, Sh); let d = Math.max(1e-4, d0.length());
+      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-4), 1, SHAPE6_STRETCH_MAX);
+      la *= k; lb *= k;
+      const kk = armLen * k;
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = Math.min(la, (la * la - lb * lb + d * d) / (2 * d)), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const pole = _r6V[9].set(A.sign * 0.6, -1, -0.35).applyQuaternion(rootQ);
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = Sh.clone().addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = Sh.clone().addScaledVector(dir, d);
+      // the upper arm: turned about the shoulder joint (free: it follows the reach)
+      const au = E0.clone().sub(S0).normalize(), qU = _r6Q[2].setFromUnitVectors(au, E.clone().sub(Sh).normalize());
+      const Uw = shape5Limb(_r6M[3], S0, Sh, qU, au, kk, SHAPE4_ARM_SLIM).multiply(Ur);
+      U.matrix.copy(U.parent.matrixWorld).invert().multiply(Uw); U.updateMatrixWorld(true);
+      const af = W0.clone().sub(E0).normalize(), qF = _r6Q[3].setFromUnitVectors(af, Wd.clone().sub(E).normalize());
+      const Fw = shape5Limb(_r6M[4], E0, E, qF, af, kk, SHAPE4_ARM_SLIM).multiply(Fr);
+      F.matrix.copy(F.parent.matrixWorld).invert().multiply(Fw);
+      const Hw = new THREE.Matrix4().compose(Wd, qHand, hScale);
+      H.matrix.copy(Fw).invert().multiply(Hw);
+      F.updateMatrixWorld(true);
+      return true;
+    };
+    // ---------- 3a. the slasher, wherever the Summer Camp Slasher appears ----------
+    sl2MeActive = function () {
+      try { return SL2.ready && !!monMe && SL2_MAPS.includes(currentMap) && playerRole === 'monster' && !titleActive && MONSTER_SKIN.v !== 'shape'; } catch (e) { return false; }
+    };
+    sl2Update = function () {
+      if (!SL2.ready || !MONG.ready) return;
+      if (monAI) sl2Apply(monAI, SL2_MAPS.includes(ai.map) && monAI.root.visible && !titleActive, 'ai');
+      if (monMe) sl2Apply(monMe, sl2MeActive() && monMe.root.visible, 'me');
+      for (const r of netPeers().values()) {
+        const I = r && r.monGlb; if (!I) continue;
+        const s = r.st;
+        sl2Apply(I, !!(s && s.m === currentMap && SL2_MAPS.includes(s.m) && s.r === 'm' && s.ms !== 'shape' && I.root.visible), 'peer', r);
+      }
+    };
+    // his pose, on whichever map he's on; his eyes on your headset (others': their head), SHAPE9_RAISE as THE SHAPE's
+    sl2Pose = function (C, I, kind, r) {
+      const map = kind === 'ai' ? ai.map : (kind === 'peer' && r && r.st ? r.st.m : currentMap);
+      I.root.updateMatrixWorld(true);
+      let eye = null;
+      if (kind === 'me' && renderer.xr.isPresenting) eye = camera.getWorldPosition(_l2V[0]);
+      else if (kind === 'peer' && r && r.pos) eye = _l2V[0].copy(r.pos);
+      else eye = I.eye ? I.eye.getWorldPosition(_l2V[0]) : I.root.getWorldPosition(_l2V[0]).setY(I.root.position.y + 1);
+      _l2E.setFromQuaternion(I.root.quaternion, 'YXZ'); const yaw = _l2E.y;
+      const floor = kind === 'ai' ? groundY(map, eye.x, eye.z) : floorUnder(map, eye.x, eye.z);
+      const cur = eye.y - floor; if (!(cur > 0.05)) return;
+      if (kind === 'ai' || !(C.h > 0) || cur > C.h) C.h = cur; else C.h += (cur - C.h) * SL2_SETTLE;
+      const Hs = C.h / (1 + SL2_LIFT);
+      C.root.position.set(eye.x, floor + SL2_LIFT * Hs + (kind === 'ai' ? 0 : SHAPE9_RAISE * Hs), eye.z);
+      C.root.rotation.set(0, yaw, 0, 'YXZ');
+      C.root.scale.setScalar(Hs);
+      C.root.updateMatrixWorld(true);
+      let lookQ = null;
+      try { if (kind === 'me') lookQ = camera.getWorldQuaternion(new THREE.Quaternion()); else if (kind === 'peer' && r && r.quat) lookQ = r.quat.clone(); } catch (e) { lookQ = null; }
+      sl2Head(C, I, lookQ);
+      const ctl = kind === 'ai' ? null : shape6Controllers(null, I);
+      for (const sd of ['L', 'R']) {
+        let W = null, q = null;
+        if (ctl && ctl[sd]) { W = ctl[sd].W; q = ctl[sd].q; }
+        else if (kind !== 'me' || !renderer.xr.isPresenting) { const f = srcFist(I, sd, new THREE.Vector3()); if (f) W = f; }
+        try { sl2Arm(C, sd, W, q); } catch (e) { if (!sl2Pose.aW) { sl2Pose.aW = true; console.warn('[SlasherGLB] arm', e); } }
+      }
+      sl2Fingers(C, I);
+      C.root.updateMatrixWorld(true);
+    };
+    // ---------- 3b. the slasher's fingers: forward into the palm, about each hand's knuckle axis ----------
+    {
+      const basePrepSl9 = sl2Prepare;
+      sl2Prepare = function (gltf) {
+        basePrepSl9(gltf);
+        try {
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          const g = sk.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bones = sk.skeleton.bones;
+          const cnt = new Float64Array(bones.length), cen = bones.map(() => new THREE.Vector3()), v = new THREE.Vector3();
+          for (let i = 0; i < P.count; i++) {
+            let best = -1, bw = -1; for (let c = 0; c < 4; c++) { const w = SW.getComponent(i, c); if (w > bw) { bw = w; best = SI.getComponent(i, c); } }
+            if (best >= 0) { cnt[best]++; cen[best].add(v.fromBufferAttribute(P, i)); }
+          }
+          cen.forEach((c, i) => { if (cnt[i]) c.multiplyScalar(1 / cnt[i]).applyMatrix4(sk.matrixWorld); });
+          SL2.curl9 = {};
+          for (const sd of ['L', 'R']) {
+            const D = SL2.sides[sd]; if (!D) continue;
+            const W = D.W, K = D.K, fM = K.clone().sub(W).normalize();
+            const palm = new THREE.Vector3();
+            for (const f of D.fingers) {
+              if (f.role === 'thumb') continue;
+              const i = bones.findIndex((b) => b.name === f.name); if (i < 0 || !cnt[i]) continue;
+              const t = cen[i].clone().sub(K); t.addScaledVector(fM, -t.dot(fM)); palm.add(t);
+            }
+            if (palm.lengthSq() < 1e-10) palm.set(0, -1, 0);
+            palm.addScaledVector(fM, -palm.dot(fM)).normalize();
+            const finger = new THREE.Vector3().crossVectors(fM, palm).normalize();
+            let thumb = finger.clone();
+            const th = D.fingers.filter((f) => f.role === 'thumb');
+            if (th.length) {
+              const i = bones.findIndex((b) => b.name === th[th.length - 1].name);
+              if (i >= 0 && cnt[i]) { const tDir = cen[i].clone().sub(K); tDir.addScaledVector(palm, -tDir.dot(palm)); if (tDir.lengthSq() > 1e-10) thumb = new THREE.Vector3().crossVectors(tDir.normalize(), palm).normalize(); }
+            }
+            SL2.curl9[sd] = { finger, thumb };
+          }
+        } catch (e) { console.warn('[SlasherGLB] finger axes', e); }
+      };
+    }
+    {
+      const baseInstSl9 = sl2Instance;
+      sl2Instance = function (firstPerson) {
+        const C = baseInstSl9(firstPerson);
+        try {
+          if (SL2.curl9) {
+            C.root.updateMatrixWorld(true);
+            const q0 = C.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+            for (const sd of ['L', 'R']) {
+              const A = C.arms[sd], X = SL2.curl9[sd]; if (!A || !X) continue;
+              for (const f of A.fingers) {
+                const bq = q0.clone().multiply(f.b.getWorldQuaternion(new THREE.Quaternion()));
+                f.axis9 = (f.role === 'thumb' ? X.thumb : X.finger).clone().applyQuaternion(bq.invert()).normalize();
+                f.max9 = f.b.parent && f.b.parent.isBone && f.b.parent !== A.H ? SHAPE8_CURL[1] : SHAPE8_CURL[0];
+              }
+            }
+          }
+        } catch (e) { console.warn('[SlasherGLB] finger axes (copy)', e); }
+        return C;
+      };
+    }
+    {
+      const baseFingersSl9 = sl2Fingers;
+      sl2Fingers = function (C, I) {
+        baseFingersSl9(C, I);                                                 // (the inputs, smoothed: C.curl)
+        for (const sd of ['L', 'R']) {
+          const A = C.arms[sd]; if (!A) continue;
+          const s = C.curl[sd], amt = { thumb: s.b, inner: s.t, outer: s.g };
+          for (const f of A.fingers) {
+            const r = f.b.userData.rest; if (!r || !f.axis9) continue;
+            const c = THREE.MathUtils.clamp(amt[f.role] || 0, 0, 1);
+            f.b.quaternion.copy(r.q); if (c > 0.001) f.b.quaternion.multiply(_l2Q[4].setFromAxisAngle(f.axis9, f.max9 * c));
+          }
+          A.H.updateMatrixWorld(true);
+        }
+      };
+    }
+    // ---------- 3c. the machete locked into the slasher's right palm ----------
+    function sl2Knife() {
+      if (!SL2.ready || !mMachete || !mMachete.parent || !renderer.xr.isPresenting) return;
+      if (!sl2MeActive() || !monMe || !monMe.sl2 || !monMe.sl2.root.visible) return;
+      let held = false; try { held = macheteInHand(); } catch (e) { held = false; }
+      if (!held) return;
+      const A = monMe.sl2.arms.R; if (!A) return;
+      A.H.updateMatrixWorld(true);
+      const palm = A.H.localToWorld(_r9V[4].copy(A.WH).lerp(A.KH, 0.7));
+      const par = mMachete.parent; par.updateMatrixWorld(true);
+      mMachete.position.copy(par.worldToLocal(palm));
+      mMachete.updateMatrixWorld(true);
+    }
+    {
+      const baseNetSl9 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetSl9(dt);
+        try { sl2Knife(); } catch (e) { if (!sl2Knife.w) { sl2Knife.w = true; console.warn('[SlasherGLB] machete', e); } }
+        return r;
+      };
+    }
+    window.__r127 = { maps: SL2_MAPS };
+
+    // =====================================================================
+    //  r128: SUMMER CAMP SLASHER from Summer-camp-slasher_RNHMmS.glb; none on Hallowcreek; the HP display on his forearm
+    //  - The slasher model now loads ./Summer-camp-slasher_RNHMmS.glb first (then the earlier names). It's the same
+    //    mesh as before with its bones renamed, and the names don't match what each bone carries in the skin:
+    //      'Upper arm L' carries the left chest and is the parent of Body and Head (turning it would swing the whole
+    //        body); 'Forearm L' -> Bone.004 is the real left upper arm -> forearm; Bone.006 is the real left hand
+    //        (its fingers under it, 'Hand L' being one of them); 'Upper arm R' is the right shoulder pad; 'Forearm R' ->
+    //        Bone.022 is the real right upper arm -> forearm; Bone.023 is the real right hand ('Hand R' is a finger);
+    //        Bone.011 - Bone.019 are a second copy of the left arm and hand, also skinned.
+    //    So the rig is still read by its shape (r125): the real upper arm -> forearm chains get the 2-bone IK (the
+    //    upper arm turning freely at the shoulder), the real hand roots turn 1-to-1 with your controllers, the left
+    //    copy's skin goes with the left arm, and every finger chain under each hand curls into the palm (r127). The
+    //    console lists which bone does what.
+    //  - Hallowcreek: only THE SHAPE. monster.glb (the Summer Camp Slasher underneath every monster) is never drawn on
+    //    Hallowcreek, for the AI, for you or for other players, and SUMMER CAMP SLASHER can't be picked while you're on
+    //    Hallowcreek. (THE SHAPE, Jack o' Harvest's fallback and the knife are untouched.)
+    //  - The machete stays locked into his real right hand's palm (r127). The wrist HP display, as the slasher, sits on
+    //    his real left forearm (just behind the wrist) and goes back to your left controller otherwise.
+    // =====================================================================
+    // ---------- Hallowcreek: no Summer Camp Slasher ----------
+    function sl3HcHide(I, hide) {
+      if (!I) return;
+      if (hide) {
+        if (I.hcOld) return;
+        sl2HideGlb(I, false);                                                  // (the slasher model's own hiding put back first)
+        const list = []; I.root.traverse((o) => { if (o.isSkinnedMesh) { list.push([o, o.material]); o.material = SL2_HIDDEN; } });
+        I.hcOld = list;
+      } else if (I.hcOld) { for (const [o, m] of I.hcOld) o.material = m; I.hcOld = null; }
+    }
+    function sl3HcUpdate() {
+      if (!MONG.ready) return;
+      if (monAI) sl3HcHide(monAI, ai.map === 'hallowcreek');
+      if (monMe) sl3HcHide(monMe, currentMap === 'hallowcreek' && !titleActive);
+      for (const r of netPeers().values()) { const I = r && r.monGlb; if (I) sl3HcHide(I, !!(r.st && r.st.m === 'hallowcreek')); }
+    }
+    {
+      const baseSl2Update3 = sl2Update;
+      sl2Update = function () {
+        try { sl3HcUpdate(); } catch (e) { if (!sl3HcUpdate.w) { sl3HcUpdate.w = true; console.warn('[Hallowcreek] no slasher', e); } }
+        return baseSl2Update3();
+      };
+    }
+    {
+      const baseSetSkin3 = setMonsterSkin;
+      setMonsterSkin = function (v, quiet) {
+        if (v !== 'shape' && currentMap === 'hallowcreek' && !titleActive) {
+          if (!quiet) { try { showToast('HALLOWCREEK: THE SHAPE ONLY', 'Pick SUMMER CAMP SLASHER on another map'); } catch (e) { } }
+          return false;
+        }
+        return baseSetSkin3(v, quiet);
+      };
+    }
+    // ---------- what each of the file's bones does (logged once it's in) ----------
+    {
+      const basePrepSl3 = sl2Prepare;
+      sl2Prepare = function (gltf) {
+        basePrepSl3(gltf);
+        try {
+          const D = SL2.sides;
+          console.log('[SlasherGLB] bones in use: head ' + SL2.headName + '; left upper arm ' + D.L.U + ' -> forearm ' + D.L.F + ' -> hand ' + D.L.H + ' (fingers ' + D.L.fingers.map((f) => f.name).join(', ') + '); right upper arm ' + D.R.U + ' -> forearm ' + D.R.F + ' -> hand ' + D.R.H + ' (fingers ' + D.R.fingers.map((f) => f.name).join(', ') + ')');
+        } catch (e) { }
+      };
+    }
+    // ---------- the wrist HP display on his left forearm ----------
+    const _sl3V = [0, 1, 2].map(() => new THREE.Vector3());
+    function sl3WristHp() {
+      for (let i = 0; i < wristSprites.length; i++) {
+        const s = wristSprites[i]; if (!s) continue;
+        if (!s.userData.home) s.userData.home = s.position.clone();
+        let placed = false;
+        try {
+          const left = controllers[i] && controllers[i].userData.inputSource && controllers[i].userData.inputSource.handedness === 'left';
+          const C = monMe && monMe.sl2;
+          if (left && renderer.xr.isPresenting && sl2MeActive() && C && C.root.visible && C.arms.L) {
+            const A = C.arms.L;
+            A.F.updateMatrixWorld(true);
+            const E = A.F.getWorldPosition(_sl3V[0]), W = A.F.localToWorld(_sl3V[1].copy(A.WF));
+            const p = _sl3V[2].copy(E).lerp(W, 0.72);
+            p.y += 0.035 * (C.root.scale.x || 1);                               // (on top of the forearm, just behind the wrist)
+            const par = s.parent; par.updateMatrixWorld(true);
+            s.position.copy(par.worldToLocal(p)); placed = true;
+          }
+        } catch (e) { placed = false; }
+        if (!placed && !s.position.equals(s.userData.home)) s.position.copy(s.userData.home);
+      }
+    }
+    {
+      const baseNetSl3 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetSl3(dt);
+        try { sl3WristHp(); } catch (e) { if (!sl3WristHp.w) { sl3WristHp.w = true; console.warn('[SlasherGLB] HP display', e); } }
+        return r;
+      };
+    }
+    window.__r128 = { hcUpdate: () => sl3HcUpdate() };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
