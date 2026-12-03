@@ -34817,6 +34817,617 @@
     }
     window.__r124 = { armLen: SHAPE7_ARM_LEN };
 
+    // =====================================================================
+    //  r125: THE CAMP's SUMMER CAMP SLASHER: the new rigged model (./Summer-camp-slasher_ZsdtKi.glb)
+    //  - Loaded with GLTFLoader from ./Summer-camp-slasher_ZsdtKi.glb?v=<now> next to index.html (if that name isn't
+    //    there, ./Summer-camp-slasher.glb), nothing embedded. One skinned mesh, Blender's default bone names
+    //    (Bone .. Bone.028); no animation clips: posed in code. A console line says it loaded (or why not); if it can't
+    //    load, the Camp keeps monster.glb exactly as before.
+    //  - The rig, read at load (by its shape, not its names): the torso root (Bone.002) carrying the body (Bone) and the
+    //    head (Bone.001, the highest bone); per side an arm chain upper arm -> forearm (Bone.003 -> Bone.004 left,
+    //    Bone.021 -> Bone.022 right) and a hand root carrying the fingers (Bone.006 left, Bone.023 right). The file's
+    //    left arm is in it twice (Bone.011..Bone.019 copy Bone.002..Bone.010, both skinned): the copy's skin is moved
+    //    onto the first chain, so the arm moves as one. Each finger's tip bone (a sibling in the file) is hung on its
+    //    base, so a finger folds as one piece. The wrist is measured where the forearm's skin meets the glove's.
+    //  - CAMP ONLY: the AI slasher, you as the MONSTER (Summer Camp Slasher picked) and other players' slashers on the
+    //    Camp draw this model; monster.glb keeps running unseen underneath (its materials swapped for an invisible one,
+    //    put back when you leave), so everything it drives is as before: the AI, the machete, hits, the takedown.
+    //    Every other map, THE SHAPE, the survivors and the UI are untouched.
+    //  1. Eyes and height: as the slasher on the Camp your view is no longer lifted (as the survivor's), and each
+    //     player's slasher is sized to that player's own eyes (his mask's eye holes on the headset when you stand),
+    //     his jacket's hem SL2_LIFT of his height above the floor; it follows you up at once and settles slowly, so
+    //     crouching doesn't shrink him. The AI is sized to the AI's eyes. Your own copy: the whole body on the layer
+    //     your headset's eyes never draw (the mirror, the POV monitor and everyone else see it all, head full size),
+    //     and a copy without the head for your eyes.
+    //  2. Arms: the survivor's solve: each wrist on the controller's wrist point, the hand root turned 1-to-1 with the
+    //     controller (the survivor's axis offset: fingers along its -Y, the back of the hand along its +-X), the 2-bone
+    //     IK shoulder -> elbow -> wrist with the survivor's elbow pole, arms SL2_ARM_LEN of their modelled length so
+    //     with your hands on the floor they reach straight down, stretching lengthwise up to 1.7x beyond that. The AI's
+    //     arms reach for its own fists (where its machete is).
+    //  3. Fingers: Trigger the index finger, Grip the outer finger(s), touching / pressing the thumbstick or A / X the
+    //     innermost finger (others' and the AI's from their own values).
+    //  4. The machete stays where it is held (monster.glb's fist on your right controller's grip), which is exactly
+    //     where his right hand is solved to; the HP display stays on your left controller, where his left wrist and
+    //     forearm now are.
+    // =====================================================================
+    const SL2_URLS = ['./Summer-camp-slasher_ZsdtKi.glb', './Summer-camp-slasher.glb'];
+    const SL2_EYE = new THREE.Vector3(0.0, 1.29, -0.08);                     // (measured: just behind the mask's eye holes, mesh units)
+    const SL2_LIFT = 0.02, SL2_ARM_LEN = 0.75, SL2_STRETCH_MAX = 1.7, SL2_SETTLE = 0.005, SL2_CURL = [0.9, 1.0];
+    const SL2_HEAD_LIM = { pitch: 0.7, yaw: 1.1, roll: 0.35 };
+    const SL2 = { ready: false, failed: false, src: null };
+    const SL2_HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
+    const _l2V = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(() => new THREE.Vector3()), _l2M = [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Matrix4());
+    const _l2Q = [0, 1, 2, 3, 4, 5].map(() => new THREE.Quaternion()), _l2One = new THREE.Vector3(1, 1, 1), _l2X = new THREE.Vector3(1, 0, 0), _l2E = new THREE.Euler();
+    // ---------- loading ----------
+    function sl2Load(k) {
+      k = k || 0; const base = SL2_URLS[k]; if (!base) return;
+      const url = base + '?v=' + Date.now();
+      new GLTFLoader().load(url, (gltf) => {
+        try { sl2Prepare(gltf); console.log('[SlasherGLB] ' + base + ' loaded: the Summer Camp Slasher on the Camp'); }
+        catch (e) { SL2.failed = true; console.error('[SlasherGLB] could not set up ' + base + ' (the Camp keeps monster.glb)', e); }
+      }, undefined, (err) => {
+        if (SL2_URLS[k + 1]) { sl2Load(k + 1); return; }
+        SL2.failed = true;
+        const msg = (err && (err.message || (err.target && err.target.status ? 'HTTP ' + err.target.status : ''))) || String(err);
+        console.warn('[SlasherGLB] Summer-camp-slasher_ZsdtKi.glb not loaded (the Camp keeps monster.glb):', msg);
+      });
+    }
+    function sl2Prepare(gltf) {
+      const sc = gltf.scene; if (!sc) throw new Error('no scene');
+      let sk = null;
+      sc.traverse((o) => {
+        if (o.isMesh) {
+          o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false;
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+            if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = 4; m.map.needsUpdate = true; }
+            if ('metalness' in m) m.metalness = 0.0;
+            m.needsUpdate = true;
+          }
+          if (o.isSkinnedMesh && !sk) sk = o;
+        }
+      });
+      if (!sk) throw new Error('no skinned mesh');
+      sc.updateMatrixWorld(true);
+      const bones = sk.skeleton.bones, nB = bones.length, g = sk.geometry;
+      const P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+      if (!SI || !SW) throw new Error('no skin weights');
+      const bp = bones.map((b, i) => new THREE.Vector3().setFromMatrixPosition(sk.skeleton.boneInverses[i].clone().invert()));   // (mesh units, at bind)
+      const isBone = (o) => o && o.isBone, kids = (b) => b.children.filter(isBone);
+      const idx = new Map(bones.map((b, i) => [b, i]));
+      // each bone's skin: how many vertices it leads, and their middle
+      const cnt = new Float64Array(nB), cen = bones.map(() => new THREE.Vector3()), v = new THREE.Vector3();
+      for (let i = 0; i < P.count; i++) {
+        let best = -1, bw = -1; for (let c = 0; c < 4; c++) { const w = SW.getComponent(i, c); if (w > bw) { bw = w; best = SI.getComponent(i, c); } }
+        if (best >= 0) { cnt[best]++; cen[best].add(v.fromBufferAttribute(P, i)); }
+      }
+      cen.forEach((c, i) => { if (cnt[i]) c.multiplyScalar(1 / cnt[i]); else c.copy(bp[i]); });
+      // the head (the highest bone) and the body's middle
+      let head = 0; for (let i = 1; i < nB; i++) if (bp[i].y > bp[head].y) head = i;
+      const midX = bp[head].x;
+      const sideOf = (i) => (cen[i].x >= midX ? 'L' : 'R');                  // (he faces +Z: his left is +X)
+      const roots = bones.filter((b) => !isBone(b.parent));
+      const chains = [], hands = [];
+      for (const r of roots) {
+        const k = kids(r);
+        if (k.length === 1 && kids(k[0]).length === 0 && r !== bones[head] && !k.includes(bones[head])) chains.push({ U: r, F: k[0] });
+        else if (k.length >= 3 && !k.includes(bones[head])) hands.push({ H: r, fingers: k });
+      }
+      const weightOf = (list) => list.reduce((s, b) => s + cnt[idx.get(b)], 0);
+      const map = new Int32Array(nB).map((_, i) => i);
+      const sides = {};
+      for (const sd of ['L', 'R']) {
+        const cs = chains.filter((c) => sideOf(idx.get(c.F)) === sd).sort((a, b) => weightOf([b.U, b.F]) - weightOf([a.U, a.F]));
+        const hs = hands.filter((h) => sideOf(idx.get(h.H)) === sd).sort((a, b) => weightOf([b.H, ...b.fingers]) - weightOf([a.H, ...a.fingers]));
+        if (!cs.length || !hs.length) throw new Error('arm or hand missing on the ' + sd + ' side');
+        const C = cs[0], H = hs[0];
+        // a second copy of the same arm: its skin moved onto the first
+        for (const c2 of cs.slice(1)) { map[idx.get(c2.U)] = idx.get(C.U); map[idx.get(c2.F)] = idx.get(C.F); }
+        for (const h2 of hs.slice(1)) {
+          map[idx.get(h2.H)] = idx.get(H.H);
+          for (const f2 of h2.fingers) {
+            let best = H.fingers[0], bd = Infinity;
+            for (const f of H.fingers) { const d = cen[idx.get(f)].distanceTo(cen[idx.get(f2)]); if (d < bd) { bd = d; best = f; } }
+            map[idx.get(f2)] = idx.get(best);
+          }
+        }
+        sides[sd] = { U: C.U, F: C.F, H: H.H, fingers: H.fingers };
+      }
+      for (let i = 0; i < P.count; i++) for (let c = 0; c < 4; c++) { const j = SI.getComponent(i, c); if (map[j] !== j) SI.setComponent(i, c, map[j]); }
+      SI.needsUpdate = true;
+      // after the merge: each bone's skin again (for the wrist and the fingers)
+      cnt.fill(0); cen.forEach((c) => c.set(0, 0, 0));
+      for (let i = 0; i < P.count; i++) {
+        let best = -1, bw = -1; for (let c = 0; c < 4; c++) { const w = SW.getComponent(i, c); if (w > bw) { bw = w; best = SI.getComponent(i, c); } }
+        if (best >= 0) { cnt[best]++; cen[best].add(v.fromBufferAttribute(P, i)); }
+      }
+      cen.forEach((c, i) => { if (cnt[i]) c.multiplyScalar(1 / cnt[i]); else c.copy(bp[i]); });
+      const toScene = (p) => p.clone().applyMatrix4(sk.matrixWorld);            // (mesh units -> the glTF scene)
+      SL2.sides = {};
+      for (const sd of ['L', 'R']) {
+        const S = sides[sd], fi = idx.get(S.F), handSet = new Set([idx.get(S.H), ...S.fingers.map((f) => idx.get(f))]);
+        // the wrist: where the forearm's skin meets the glove's
+        const W = new THREE.Vector3(); let n = 0;
+        for (let i = 0; i < P.count; i++) {
+          let wf = 0, wh = 0; for (let c = 0; c < 4; c++) { const j = SI.getComponent(i, c), w = SW.getComponent(i, c); if (j === fi) wf += w; else if (handSet.has(j)) wh += w; }
+          if (wf > 0.25 && wf < 0.75 && wh > 0.2) { W.add(v.fromBufferAttribute(P, i)); n++; }
+        }
+        if (n) W.multiplyScalar(1 / n); else W.copy(bp[idx.get(S.H)]);
+        // the knuckles: where most finger bones start
+        let K = bp[idx.get(S.fingers[0])], kc = -1;
+        for (const f of S.fingers) { const p = bp[idx.get(f)]; const c = S.fingers.filter((o) => bp[idx.get(o)].distanceTo(p) < 0.01).length; if (c > kc) { kc = c; K = p; } }
+        const bases = S.fingers.filter((f) => bp[idx.get(f)].distanceTo(K) < 0.01), tips = S.fingers.filter((f) => !bases.includes(f));
+        // each tip hung on its base (the base it carries on from)
+        for (const t of tips) {
+          let best = null, bc = -2;
+          for (const b of bases) {
+            const dirB = cen[idx.get(b)].clone().sub(bp[idx.get(b)]).normalize(), toT = bp[idx.get(t)].clone().sub(bp[idx.get(b)]).normalize();
+            const c = dirB.dot(toT); if (c > bc) { bc = c; best = b; }
+          }
+          if (best) best.attach(t);
+        }
+        sc.updateMatrixWorld(true);
+        // the fingers' jobs: innermost = thumb, next = index (Trigger), the rest = outer (Grip)
+        const order = bases.slice().sort((a, b) => Math.abs(cen[idx.get(a)].x - midX) - Math.abs(cen[idx.get(b)].x - midX));
+        const Ww = toScene(W), fingers = [];
+        order.forEach((b, i) => {
+          const role = i === 0 ? 'thumb' : i === 1 ? 'inner' : 'outer';
+          for (const fb of [b, ...b.children.filter(isBone)]) {
+            // which way it closes: about its own X, the way that brings its skin's middle towards the wrist
+            const loc = fb.worldToLocal(toScene(cen[idx.get(fb)]));
+            const r = fb.quaternion.clone(); let sign = 1, bd = Infinity;
+            for (const s of [1, -1]) {
+              fb.quaternion.copy(r).multiply(_l2Q[0].setFromAxisAngle(_l2X, s * 0.6)); fb.updateMatrixWorld(true);
+              const d = fb.localToWorld(loc.clone()).distanceTo(Ww); if (d < bd) { bd = d; sign = s; }
+            }
+            fb.quaternion.copy(r); fb.updateMatrixWorld(true);
+            fingers.push({ name: fb.name, role, sign, max: fb === b ? SL2_CURL[0] : SL2_CURL[1] });
+          }
+        });
+        SL2.sides[sd] = { U: S.U.name, F: S.F.name, H: S.H.name, W: toScene(W), K: toScene(K), fingers, sign: sd === 'L' ? 1 : -1 };
+      }
+      // the hem (the bottom of the jacket: the lowest of the body's own skin), the eyes, and the head for your eyes' copy
+      const armSet = new Set(); for (const sd of ['L', 'R']) { const S = sides[sd]; armSet.add(idx.get(S.U)); armSet.add(idx.get(S.F)); armSet.add(idx.get(S.H)); S.fingers.forEach((f) => armSet.add(idx.get(f))); }
+      const ys = [];
+      for (let i = 0; i < P.count; i += 3) { let wb = 0; for (let c = 0; c < 4; c++) if (!armSet.has(SI.getComponent(i, c))) wb += SW.getComponent(i, c); if (wb > 0.6) ys.push(P.getY(i)); }
+      ys.sort((a, b) => a - b);
+      const hem = ys.length ? ys[Math.floor(ys.length * 0.005)] : 0;
+      SL2.eye = toScene(SL2_EYE); SL2.hemY = toScene(new THREE.Vector3(0, hem, 0)).y;
+      SL2.headName = bones[head].name;
+      const I0 = g.index, isHead = new Uint8Array(P.count);
+      for (let i = 0; i < P.count; i++) { let w = 0; for (let c = 0; c < 4; c++) if (SI.getComponent(i, c) === head) w += SW.getComponent(i, c); isHead[i] = w >= 0.5 ? 1 : 0; }
+      const keep = [];
+      if (I0) { for (let k = 0; k < I0.count; k += 3) { const a = I0.getX(k), b = I0.getX(k + 1), c = I0.getX(k + 2); if (!(isHead[a] || isHead[b] || isHead[c])) keep.push(a, b, c); } }
+      SL2.fpGeo = g.clone(); if (I0) SL2.fpGeo.setIndex(keep);
+      SL2.src = gltf; SL2.ready = true;
+      console.log('[SlasherGLB] rig: head ' + SL2.headName + ', L ' + SL2.sides.L.U + '>' + SL2.sides.L.F + ' hand ' + SL2.sides.L.H + ', R ' + SL2.sides.R.U + '>' + SL2.sides.R.F + ' hand ' + SL2.sides.R.H + '; eye above hem ' + (SL2.eye.y - SL2.hemY).toFixed(3));
+    }
+    // ---------- one copy: root (on the floor under the eyes) -> fit (hem at 0, eyes at (0, 1, 0)) -> scene ----------
+    function sl2Instance(firstPerson) {
+      const sc = skeletonClone(SL2.src.scene);
+      const root = new THREE.Group(), fit = new THREE.Group(); root.add(fit); fit.add(sc);
+      const unit = 1 / Math.max(1e-3, SL2.eye.y - SL2.hemY);
+      fit.scale.setScalar(unit); fit.position.set(-SL2.eye.x * unit, -SL2.hemY * unit, -SL2.eye.z * unit);
+      let mesh = null; const byName = {};
+      sc.traverse((o) => {
+        if (o.isBone) byName[o.name] = o;
+        if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; o.raycast = () => { }; o.userData.kcSkip = true; if (o.isSkinnedMesh && !mesh) mesh = o; }
+      });
+      root.updateMatrixWorld(true);
+      for (const b of Object.values(byName)) b.userData.rest = { p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() };
+      let fp = null;
+      if (firstPerson && SL2.fpGeo) {
+        const fm = mesh.material.clone(); fm.side = THREE.FrontSide;
+        fp = new THREE.SkinnedMesh(SL2.fpGeo, fm); fp.frustumCulled = false; fp.castShadow = false; fp.raycast = () => { };
+        mesh.add(fp); fp.bind(mesh.skeleton, mesh.bindMatrix);
+        mesh.layers.set(SURVIVOR_BODY_LAYER); fp.layers.set(SURVIVOR_ARMS_LAYER);   // (your eyes: everything but the head)
+      }
+      const arms = {};
+      for (const sd of ['L', 'R']) {
+        const D = SL2.sides[sd], U = byName[D.U], F = byName[D.F], H = byName[D.H];
+        if (!U || !F || !H) continue;
+        const Ww = D.W.clone().applyMatrix4(sc.matrixWorld), Kw = D.K.clone().applyMatrix4(sc.matrixWorld);
+        const fingers = D.fingers.map((f) => ({ ...f, b: byName[f.name] })).filter((f) => f.b);
+        arms[sd] = { U, F, H, sign: D.sign, fingers, WF: F.worldToLocal(Ww.clone()), WH: H.worldToLocal(Ww.clone()), KH: H.worldToLocal(Kw.clone()) };
+        for (const b of [U, F, H]) b.matrixAutoUpdate = false;
+      }
+      root.visible = false; scene.add(root);
+      return { root, fit, sc, mesh, fp, byName, head: byName[SL2.headName] || null, arms, h: 0, curl: { L: { t: 0, g: 0, b: 0 }, R: { t: 0, g: 0, b: 0 } } };
+    }
+    function sl2Basis(out, f, b) {
+      const X = _l2V[10].copy(f).normalize(), Y = _l2V[11].copy(b).addScaledVector(X, -b.dot(X));
+      if (Y.lengthSq() < 1e-10) Y.set(0, 1, 0).addScaledVector(X, -X.y);
+      Y.normalize();
+      return out.setFromRotationMatrix(_l2M[6].makeBasis(X, Y, new THREE.Vector3().crossVectors(X, Y)));
+    }
+    // ---------- an arm: wrist on W (hand turned with qc, or carried by the forearm), shoulder -> elbow -> wrist ----------
+    function sl2Arm(C, sd, W, qc) {
+      const A = C.arms[sd]; if (!A) return;
+      const { U, F, H } = A;
+      const rl = (b, m) => m.compose(b.userData.rest.p, b.userData.rest.q, b.userData.rest.s);
+      const Ur = _l2M[0].multiplyMatrices(U.parent.matrixWorld, rl(U, _l2M[3]));
+      const Fr = _l2M[1].multiplyMatrices(Ur, rl(F, _l2M[3]));
+      const Hr = _l2M[2].multiplyMatrices(H.parent.matrixWorld, rl(H, _l2M[3]));
+      const S0 = _l2V[0].setFromMatrixPosition(Ur), E0 = _l2V[1].setFromMatrixPosition(Fr), W0 = _l2V[2].copy(A.WF).applyMatrix4(Fr);
+      const rootQ = C.root.getWorldQuaternion(_l2Q[0]);
+      if (!W) {                                                                 // (not tracked: hanging as modelled)
+        U.matrix.copy(U.userData.restM || (U.userData.restM = rl(U, new THREE.Matrix4())));
+        F.matrix.copy(F.userData.restM || (F.userData.restM = rl(F, new THREE.Matrix4())));
+        H.matrix.copy(H.userData.restM || (H.userData.restM = rl(H, new THREE.Matrix4())));
+        U.updateMatrixWorld(true); H.updateMatrixWorld(true); return;
+      }
+      // the 2-bone solve (the survivor's pole and reach), on arms SL2_ARM_LEN long
+      let la = S0.distanceTo(E0) * SL2_ARM_LEN, lb = E0.distanceTo(W0) * SL2_ARM_LEN;
+      const d0 = _l2V[3].subVectors(W, S0); let d = Math.max(1e-4, d0.length());
+      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-4), 1, SL2_STRETCH_MAX);
+      la *= k; lb *= k; const kk = SL2_ARM_LEN * k;
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = Math.min(la, (la * la - lb * lb + d * d) / (2 * d)), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const pole = _l2V[4].set(A.sign * 0.6, -1, -0.35).applyQuaternion(rootQ);
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = _l2V[5].copy(S0).addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = _l2V[6].copy(S0).addScaledVector(dir, d);
+      const au = E0.clone().sub(S0).normalize(), qU = _l2Q[1].setFromUnitVectors(au, E.clone().sub(S0).normalize());
+      const Uw = shape5Limb(_l2M[4], S0, S0, qU, au, kk, 1).multiply(Ur);
+      U.matrix.copy(U.parent.matrixWorld).invert().multiply(Uw); U.updateMatrixWorld(true);
+      const af = W0.clone().sub(E0).normalize(), qF = _l2Q[2].setFromUnitVectors(af, Wd.clone().sub(E).normalize());
+      const Fw = shape5Limb(_l2M[5], E0, E, qF, af, kk, 1).multiply(Fr);
+      F.matrix.copy(Uw).invert().multiply(Fw); F.updateMatrixWorld(true);
+      // the hand root: turned about the wrist, 1-to-1 with the controller (or carried with the forearm), on the wrist
+      let Rh = qF;
+      if (qc) {
+        const K0 = A.KH.clone().applyMatrix4(Hr), Wr = A.WH.clone().applyMatrix4(Hr);
+        const fM = K0.sub(Wr), bM = _l2V[7].set(A.sign, 0, 0).applyQuaternion(rootQ);   // (the back of the hand: outwards)
+        const fW = _l2V[8].set(0, -1, 0).applyQuaternion(qc), bW = _l2V[9].set(sd === 'L' ? -1 : 1, 0, 0).applyQuaternion(qc);
+        const qT = sl2Basis(new THREE.Quaternion(), fW, bW), qM = sl2Basis(new THREE.Quaternion(), fM, bM);
+        Rh = _l2Q[3].copy(qT).multiply(qM.invert());
+      }
+      const Wr0 = A.WH.clone().applyMatrix4(Hr);
+      _l2M[3].makeTranslation(-Wr0.x, -Wr0.y, -Wr0.z);
+      const Hw = new THREE.Matrix4().makeRotationFromQuaternion(Rh).multiply(_l2M[3]);
+      Hw.elements[12] += Wd.x; Hw.elements[13] += Wd.y; Hw.elements[14] += Wd.z;
+      Hw.multiply(Hr);
+      H.matrix.copy(H.parent.matrixWorld).invert().multiply(Hw); H.updateMatrixWorld(true);
+    }
+    // ---------- the head: turned as the player looks (the AI: as monster.glb's head), within a neck's limits ----------
+    function sl2Head(C, I, lookQ) {
+      const Hd = C.head; if (!Hd || !Hd.userData.rest) return;
+      Hd.quaternion.copy(Hd.userData.rest.q); Hd.updateMatrixWorld(true);
+      const yawQ = C.root.getWorldQuaternion(_l2Q[0]);
+      let delta = null;
+      if (lookQ) delta = lookQ.clone().multiply(yawQ.clone().multiply(_l2Q[1].setFromAxisAngle(_sY, Math.PI)).invert());   // (a camera looks down -Z; he faces +Z)
+      else if (I && I.bones && I.bones.head && I.bones.head.userData.rest && I.bones.head.parent) {
+        const hb = I.bones.head, pq = hb.parent.getWorldQuaternion(_l2Q[1]);
+        delta = hb.getWorldQuaternion(new THREE.Quaternion()).multiply(pq.clone().multiply(hb.userData.rest.q).invert());
+      }
+      if (!delta) return;
+      const db = yawQ.clone().invert().multiply(delta).multiply(yawQ);
+      _l2E.setFromQuaternion(db, 'YXZ');
+      const L = SL2_HEAD_LIM;
+      _l2E.set(THREE.MathUtils.clamp(_l2E.x, -L.pitch, L.pitch), THREE.MathUtils.clamp(_l2E.y, -L.yaw, L.yaw), THREE.MathUtils.clamp(_l2E.z, -L.roll, L.roll), 'YXZ');
+      const turn = yawQ.clone().multiply(new THREE.Quaternion().setFromEuler(_l2E)).multiply(yawQ.clone().invert());
+      const pq = Hd.parent.getWorldQuaternion(_l2Q[2]);
+      const fin = turn.multiply(pq.clone().multiply(Hd.userData.rest.q));
+      Hd.quaternion.copy(pq.invert().multiply(fin)); Hd.updateMatrixWorld(true);
+    }
+    // ---------- the fingers ----------
+    function sl2Fingers(C, I) {
+      const vr = renderer.xr.isPresenting;
+      for (const sd of ['L', 'R']) {
+        const A = C.arms[sd]; if (!A) continue;
+        let ct = 0, cg = 0, cb = 0;
+        if (I && I === monMe && vr) {
+          try {
+            const c = controllers.find((cc) => cc.userData.inputSource?.handedness === (sd === 'R' ? 'right' : 'left'));
+            const bs = (c && c.userData.inputSource && c.userData.inputSource.gamepad && c.userData.inputSource.gamepad.buttons) || [];
+            const val = (b) => (b ? (b.value || (b.pressed ? 1 : 0)) : 0), on = (b) => !!(b && (b.pressed || b.touched));
+            ct = val(bs[0]); cg = val(bs[1]); cb = on(bs[3]) || on(bs[4]) ? 1 : 0;
+          } catch (e) { }
+        } else { try { const S = I && I.curlS && I.curlS[sd]; if (S) { ct = +S.trig || 0; cg = +S.grip || 0; cb = +S.thumb || 0; } } catch (e) { } }
+        const s = C.curl[sd]; s.t += (ct - s.t) * 0.35; s.g += (cg - s.g) * 0.35; s.b += (cb - s.b) * 0.35;
+        const amt = { thumb: s.b, inner: s.t, outer: s.g };
+        for (const f of A.fingers) {
+          const r = f.b.userData.rest; if (!r) continue;
+          const c = THREE.MathUtils.clamp(amt[f.role] || 0, 0, 1);
+          f.b.quaternion.copy(r.q); if (c > 0.001) f.b.quaternion.multiply(_l2Q[4].setFromAxisAngle(_l2X, f.sign * f.max * c));
+        }
+        A.H.updateMatrixWorld(true);
+      }
+    }
+    // ---------- one copy, following its monster.glb copy I ----------
+    function sl2Pose(C, I, kind, r) {
+      const map = 'camp';
+      I.root.updateMatrixWorld(true);
+      const eye = I.eye ? I.eye.getWorldPosition(_l2V[0]) : I.root.getWorldPosition(_l2V[0]).setY(I.root.position.y + 1);
+      _l2E.setFromQuaternion(I.root.quaternion, 'YXZ'); const yaw = _l2E.y;
+      const floor = kind === 'ai' ? groundY(map, eye.x, eye.z) : floorUnder(map, eye.x, eye.z);
+      const cur = eye.y - floor; if (!(cur > 0.05)) return;
+      if (kind === 'ai' || !(C.h > 0) || cur > C.h) C.h = cur; else C.h += (cur - C.h) * SL2_SETTLE;   // (players: your standing eye height)
+      const Hs = C.h / (1 + SL2_LIFT);
+      C.root.position.set(eye.x, floor + SL2_LIFT * Hs, eye.z);
+      C.root.rotation.set(0, yaw, 0, 'YXZ');
+      C.root.scale.setScalar(Hs);
+      C.root.updateMatrixWorld(true);
+      // the head
+      let lookQ = null;
+      try { if (kind === 'me') lookQ = camera.getWorldQuaternion(new THREE.Quaternion()); else if (kind === 'peer' && r && r.quat) lookQ = r.quat.clone(); } catch (e) { lookQ = null; }
+      sl2Head(C, I, lookQ);
+      // the arms
+      const ctl = kind === 'ai' ? null : shape6Controllers(null, I);
+      for (const sd of ['L', 'R']) {
+        let W = null, q = null;
+        if (ctl && ctl[sd]) { W = ctl[sd].W; q = ctl[sd].q; }
+        else if (kind === 'ai' || (ctl && !ctl[sd] && !renderer.xr.isPresenting && kind === 'me')) { const f = srcFist(I, sd, _l2V[7 + (sd === 'L' ? 0 : 3)]); if (f) W = f.clone(); }
+        else if (kind === 'peer') { const f = srcFist(I, sd, new THREE.Vector3()); if (f) W = f; }
+        try { sl2Arm(C, sd, W, q); } catch (e) { if (!sl2Pose.aW) { sl2Pose.aW = true; console.warn('[SlasherGLB] arm', e); } }
+      }
+      sl2Fingers(C, I);
+      C.root.updateMatrixWorld(true);
+    }
+    // monster.glb's own copy: drawn or not (its skinned meshes' materials swapped, put back exactly as they were)
+    function sl2HideGlb(I, hide) {
+      if (!I) return;
+      if (hide) {
+        if (I.sl2Old) return;
+        const list = []; I.root.traverse((o) => { if (o.isSkinnedMesh && !o.userData.sl2) { list.push([o, o.material]); o.material = SL2_HIDDEN; } });
+        I.sl2Old = list;
+      } else if (I.sl2Old) { for (const [o, m] of I.sl2Old) o.material = m; I.sl2Old = null; }
+    }
+    function sl2Apply(I, on, kind, r) {
+      if (!I) return;
+      on = !!on && SL2.ready;
+      sl2HideGlb(I, on);
+      if (on && !I.sl2) { I.sl2 = sl2Instance(kind === 'me'); }
+      if (!I.sl2) return;
+      I.sl2.root.visible = on;
+      if (!on) return;
+      if (kind === 'me' && I.sl2.fp) { I.sl2.mesh.layers.set(SURVIVOR_BODY_LAYER); I.sl2.fp.layers.set(SURVIVOR_ARMS_LAYER); }
+      sl2Pose(I.sl2, I, kind, r);
+    }
+    function sl2MeActive() {
+      try { return SL2.ready && !!monMe && currentMap === 'camp' && playerRole === 'monster' && !titleActive && MONSTER_SKIN.v !== 'shape'; } catch (e) { return false; }
+    }
+    function sl2Update() {
+      if (!SL2.ready || !MONG.ready) return;
+      if (monAI) sl2Apply(monAI, ai.map === 'camp' && monAI.root.visible && !titleActive, 'ai');
+      if (monMe) sl2Apply(monMe, sl2MeActive() && monMe.root.visible, 'me');
+      for (const r of netPeers().values()) {
+        const I = r && r.monGlb; if (!I) continue;
+        const s = r.st;
+        sl2Apply(I, !!(s && s.m === 'camp' && currentMap === 'camp' && s.r === 'm' && s.ms !== 'shape' && I.root.visible), 'peer', r);
+      }
+    }
+    {
+      const baseNetSl2 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetSl2(dt);
+        try { sl2Update(); } catch (e) { if (!SL2.warned) { SL2.warned = true; console.warn('[SlasherGLB] update', e); } }
+        return r;
+      };
+    }
+    // your view as the slasher on the Camp: not lifted (eyes on your headset, as the survivor's)
+    {
+      const baseML2 = updateMonLift;
+      updateMonLift = function (dt) {
+        if (!sl2MeActive()) return baseML2(dt);
+        if (monLift.parent !== playerRig) { playerRig.add(monLift); monLift.position.set(0, 0, 0); monLift.rotation.set(0, 0, 0); monLift.scale.set(1, 1, 1); }
+        if (camera.parent !== monLift) monLift.add(camera);
+        monLiftY += (0 - monLiftY) * Math.min(1, (dt || 0.016) * 5);
+        if (Math.abs(monLiftY) < 1e-3) monLiftY = 0;
+        monLift.position.y = monLiftY / (playerRig.scale.y || 1);
+      };
+    }
+    // a player leaving: their copy goes with them
+    {
+      const baseRRsl2 = removeRemote;
+      removeRemote = function (r) {
+        try { if (r && r.monGlb && r.monGlb.sl2) { scene.remove(r.monGlb.sl2.root); r.monGlb.sl2 = null; } } catch (e) { }
+        return baseRRsl2(r);
+      };
+    }
+    sl2Load(0);
+    window.__sl2 = { SL2, update: () => sl2Update() };
+
+    // =====================================================================
+    //  r126: THE SHAPE (shape.glb's own rig) matched to the SURVIVOR: arm length, finger curl, the knife in his hand
+    //  1. Arm length: his arms are now exactly the survivor's proportion: the survivor's arm (shoulder -> elbow ->
+    //     wrist, measured on survivor.glb's rig) against the survivor's shoulder height, applied to THE SHAPE's own
+    //     shoulder height above the floor, every frame. So with your hands on the floor his arms reach straight down
+    //     as the survivor's do, and past that they stretch lengthwise (up to 1.7x) like the survivor's. Same elbow pole,
+    //     same wrist on your controller, same 1-to-1 hand turn as before. (If survivor.glb isn't loaded:
+    //     SHAPE8_RATIO_FALLBACK.)
+    //  2. Finger curl: every finger bone (Bone.004 - Bone.009, Bone.013 - Bone.018) now closes about one knuckle axis
+    //     per hand, square to the hand and across the palm (as the survivor's fingers fold), measured on the model:
+    //     the hand's direction (wrist -> knuckles) crossed with the side its clawed fingertips already bend to (the
+    //     palm). The thumb folds about its own axis towards the palm. No more fingers swinging sideways into each other.
+    //     Same inputs as before: Trigger the index finger, Grip the outer one, thumbstick / A / X the thumb.
+    //  3. The kitchen knife in your hand as THE SHAPE: locked into his right palm (Hand_R's grip point) every frame,
+    //     after he's posed, turned exactly as your controller is (which is how his hand is turned too), so it can't
+    //     lag behind or jitter away from the hand. The knife's own grab / drop / hit logic is untouched.
+    //  - Only THE SHAPE: monster.glb, the Summer Camp Slasher and everything else are as they were.
+    // =====================================================================
+    const SHAPE8_RATIO_FALLBACK = 0.95, SHAPE8_CURL = [1.0, 0.9];
+    const _r8V = [0, 1, 2, 3].map(() => new THREE.Vector3());
+    // the survivor's arm length against its shoulder height (survivor.glb's rig, in its own units)
+    function shape8SurvivorRatio() {
+      if (shape8SurvivorRatio.v) return shape8SurvivorRatio.v;
+      try {
+        const B = survivorRig && survivorRig.bind, g = survivorRig && survivorRig.full;
+        if (!B || !g || !B.L || !B.R) return SHAPE8_RATIO_FALLBACK;
+        if (!g.boundingBox) g.computeBoundingBox();
+        const minY = g.boundingBox.min.y, rs = [];
+        for (const sd of ['L', 'R']) { const b = B[sd]; const len = b.l.distanceTo(b.u) + b.h.distanceTo(b.l), sh = b.u.y - minY; if (sh > 1e-4) rs.push(len / sh); }
+        if (!rs.length) return SHAPE8_RATIO_FALLBACK;
+        const v = THREE.MathUtils.clamp(rs.reduce((a, b) => a + b, 0) / rs.length, 0.5, 1.3);
+        console.log('[ShapeGLB] arms: the survivor\'s proportion, arm / shoulder height ' + v.toFixed(3));
+        return (shape8SurvivorRatio.v = v);
+      } catch (e) { return SHAPE8_RATIO_FALLBACK; }
+    }
+    // 1. the survivor's arm solve on THE SHAPE's bones, his arms at the survivor's proportion
+    shape6ArmIK = function (Sx, sd, W, qc) {
+      const A = Sx.rig4 && Sx.rig4[sd]; if (!A || !A.kH || !A.tH) return false;
+      const { U, F, H } = A;
+      for (const b of [U, F, H]) b.matrixAutoUpdate = false;
+      Sx.root.updateMatrixWorld(true);
+      const rl = (b, m) => m.compose(b.userData.rest.p, b.userData.rest.q, _r6One);
+      const Ur = _r6M[0].multiplyMatrices(U.parent.matrixWorld, rl(U, _r6M[3]));
+      const Fr = _r6M[1].multiplyMatrices(F.parent.matrixWorld, rl(F, _r6M[3]));
+      const Hr = _r6M[2].multiplyMatrices(Fr, rl(H, _r6M[3]));
+      const S0 = _r6V[0].setFromMatrixPosition(Ur), W0 = _r6V[1].setFromMatrixPosition(Hr), E0 = _r6V[2].copy(A.eU).applyMatrix4(Ur);
+      Hr.decompose(_r6P, _r6Q[0], _r6S); const qHr = _r6Q[0], hScale = _r6S.clone();
+      const rootQ = Sx.root.getWorldQuaternion(_r6Q[1]), rs = Sx.root.getWorldScale(_r6V[3]).x || 1;
+      const Sh = _r6V[4].copy(S0);
+      if (Sx === shapeCopies.me) Sh.add(_r6V[5].set(A.sign * SHAPE4_FP_WIDEN, 0, -SHAPE4_FP_BACK).applyQuaternion(rootQ).multiplyScalar(rs));
+      // the hand's turn, 1-to-1 with the controller (fingers along its -Y, the back of the hand along its +-X)
+      const K0 = A.kH.clone().applyMatrix4(Hr), T0 = A.tH.clone().applyMatrix4(Hr);
+      const fM = K0.clone().sub(W0), tM = T0.sub(K0);
+      const bM = new THREE.Vector3().crossVectors(fM, tM).multiplyScalar(sd === 'R' ? 1 : -1);
+      const fW = _r6V[6].set(0, -1, 0).applyQuaternion(qc), bW = _r6V[7].set(sd === 'L' ? -1 : 1, 0, 0).applyQuaternion(qc);
+      const qT = shape6Basis(new THREE.Quaternion(), fW, bW), qM = shape6Basis(new THREE.Quaternion(), fM, bM);
+      const qHand = qT.multiply(qM.invert()).multiply(qHr);
+      // shoulder -> elbow -> wrist: his arm (shoulder to wrist) the survivor's proportion of his shoulder's height
+      const la0 = S0.distanceTo(E0), lb0 = E0.distanceTo(W0);
+      const shH = Math.max(1e-3, Sh.y - Sx.root.position.y);
+      const armLen = THREE.MathUtils.clamp((shape8SurvivorRatio() * shH) / Math.max(1e-4, la0 + lb0), 0.3, 1.3);
+      let la = la0 * armLen, lb = lb0 * armLen;
+      const d0 = _r6V[8].subVectors(W, Sh); let d = Math.max(1e-4, d0.length());
+      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-4), 1, SHAPE6_STRETCH_MAX);
+      la *= k; lb *= k;
+      const kk = armLen * k;
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = Math.min(la, (la * la - lb * lb + d * d) / (2 * d)), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const pole = _r6V[9].set(A.sign * 0.6, -1, -0.35).applyQuaternion(rootQ);
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = Sh.clone().addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = Sh.clone().addScaledVector(dir, d);
+      const au = E0.clone().sub(S0).normalize(), qU = _r6Q[2].setFromUnitVectors(au, E.clone().sub(Sh).normalize());
+      const Uw = shape5Limb(_r6M[3], S0, Sh, qU, au, kk, SHAPE4_ARM_SLIM).multiply(Ur);
+      U.matrix.copy(U.parent.matrixWorld).invert().multiply(Uw); U.updateMatrixWorld(true);
+      const af = W0.clone().sub(E0).normalize(), qF = _r6Q[3].setFromUnitVectors(af, Wd.clone().sub(E).normalize());
+      const Fw = shape5Limb(_r6M[4], E0, E, qF, af, kk, SHAPE4_ARM_SLIM).multiply(Fr);
+      F.matrix.copy(F.parent.matrixWorld).invert().multiply(Fw);
+      const Hw = new THREE.Matrix4().compose(Wd, qHand, hScale);
+      H.matrix.copy(Fw).invert().multiply(Hw);
+      F.updateMatrixWorld(true);
+      return true;
+    };
+    // 2a. the knuckle axes, measured once on the model (model space)
+    {
+      const basePrep8 = shapePrepare;
+      shapePrepare = function (gltf) {
+        const r = basePrep8(gltf);
+        if (!SHAPE.rig4) return r;
+        try {
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          const g = sk.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bones = sk.skeleton.bones;
+          const bp = (b) => new THREE.Vector3().setFromMatrixPosition(sk.skeleton.boneInverses[bones.indexOf(b)].clone().invert());
+          // the middle of each bone's own skin (the vertices it leads)
+          const cnt = new Float64Array(bones.length), cen = bones.map(() => new THREE.Vector3()), v = new THREE.Vector3();
+          for (let i = 0; i < P.count; i++) {
+            let best = -1, bw = -1; for (let c = 0; c < 4; c++) { const w = SW.getComponent(i, c); if (w > bw) { bw = w; best = SI.getComponent(i, c); } }
+            if (best >= 0) { cnt[best]++; cen[best].add(v.fromBufferAttribute(P, i)); }
+          }
+          cen.forEach((c, i) => { if (cnt[i]) c.multiplyScalar(1 / cnt[i]); });
+          const byName = {}; gltf.scene.traverse((o) => { if (o.isBone) byName[o.name] = o; });
+          SHAPE.curl8 = {};
+          for (const sd of ['L', 'R']) {
+            const H = byName['Hand_' + sd]; if (!H) continue;
+            const list = (SHAPE.fingers4 && SHAPE.fingers4[sd]) || [];
+            const W = bp(H), base0 = list.length ? byName[list[0].name] : null, K = base0 ? bp(base0) : W.clone();
+            const fM = K.clone().sub(W).normalize();
+            // the palm: the side the clawed fingertips bend to (away from the hand's line), fingers other than the thumb
+            const palm = new THREE.Vector3();
+            for (const f of list) {
+              if (f.role === 'thumb') continue;
+              const b = byName[f.name]; if (!b) continue; const i = bones.indexOf(b); if (i < 0 || !cnt[i]) continue;
+              const t = cen[i].clone().sub(K); t.addScaledVector(fM, -t.dot(fM)); palm.add(t);
+            }
+            if (palm.lengthSq() < 1e-10) { const tb = list.find((f) => f.role === 'thumb'); const tp = tb ? bp(byName[tb.name]) : K.clone().add(new THREE.Vector3(0, -0.05, 0)); palm.crossVectors(fM, tp.sub(K)).multiplyScalar(sd === 'R' ? -1 : 1); }
+            palm.addScaledVector(fM, -palm.dot(fM)).normalize();
+            const fingerAxis = new THREE.Vector3().crossVectors(fM, palm).normalize();     // (turning the fingers' line into the palm)
+            // the thumb: its own line, folded into the palm
+            let thumbAxis = fingerAxis.clone();
+            const th = list.filter((f) => f.role === 'thumb').map((f) => byName[f.name]).filter(Boolean);
+            if (th.length) {
+              const ti = bones.indexOf(th[th.length - 1]), tEnd = ti >= 0 && cnt[ti] ? cen[ti].clone() : bp(th[th.length - 1]);
+              const tDir = tEnd.sub(K); tDir.addScaledVector(palm, -tDir.dot(palm));
+              if (tDir.lengthSq() > 1e-10) thumbAxis = new THREE.Vector3().crossVectors(tDir.normalize(), palm).normalize();
+            }
+            SHAPE.curl8[sd] = { finger: fingerAxis, thumb: thumbAxis };
+          }
+          console.log('[ShapeGLB] fingers: curl about the knuckle axis, into the palm');
+        } catch (e) { console.warn('[ShapeGLB] finger axes', e); }
+        return r;
+      };
+    }
+    // 2b. each copy: that axis in each finger bone's own frame
+    {
+      const baseInst8 = shapeInstance;
+      shapeInstance = function (firstPerson) {
+        const I = baseInst8(firstPerson);
+        if (!SHAPE.rig4 || !I.rig4 || !SHAPE.curl8) return I;
+        try {
+          I.root.updateMatrixWorld(true);
+          const q0 = I.root.getWorldQuaternion(new THREE.Quaternion()).invert();    // (axes are in the model's frame)
+          for (const sd of ['L', 'R']) {
+            const A = I.rig4[sd], X = SHAPE.curl8[sd]; if (!A || !X) continue;
+            for (const f of A.fingers) {
+              const bq = q0.clone().multiply(f.b.getWorldQuaternion(new THREE.Quaternion()));   // the bone at rest, in the model's frame
+              f.axis8 = (f.role === 'thumb' ? X.thumb : X.finger).clone().applyQuaternion(bq.invert()).normalize();
+              f.max8 = f.b.parent && f.b.parent.isBone && f.b.parent.name !== A.H.name ? SHAPE8_CURL[1] : SHAPE8_CURL[0];
+            }
+          }
+        } catch (e) { console.warn('[ShapeGLB] finger axes (copy)', e); }
+        return I;
+      };
+    }
+    // 2c. the fingers: about that axis, into the palm
+    {
+      const baseCurl8 = shape4Curl;
+      shape4Curl = function (Sx, I) {
+        const r = baseCurl8(Sx, I);                                            // (the inputs, smoothed: Sx.r5c)
+        try {
+          if (!Sx.r5c) return r;
+          for (const sd of ['L', 'R']) {
+            const A = Sx.rig4 && Sx.rig4[sd]; if (!A) continue;
+            const s = Sx.r5c[sd], amt = { thumb: s.b, inner: s.t, outer: s.g };
+            for (const f of A.fingers) {
+              const rq = f.b.userData.rest; if (!rq || !f.axis8) continue;
+              const c = THREE.MathUtils.clamp(amt[f.role] || 0, 0, 1);
+              f.b.quaternion.copy(rq.q); if (c > 0.001) f.b.quaternion.multiply(_r5Q[1].setFromAxisAngle(f.axis8, f.max8 * c));
+            }
+            A.H.updateMatrixWorld(true);
+          }
+        } catch (e) { }
+        return r;
+      };
+    }
+    // 3. the knife locked into his right palm (after everything is posed this frame)
+    function shape8Knife() {
+      if (!SHAPE.rig4 || typeof mMachete === 'undefined' || !mMachete || !mMachete.parent) return;
+      const S = shapeCopies.me; if (!S || !S.root.visible || !S.rig4 || !S.rig4.R) return;
+      let held = false; try { held = macheteInHand(); } catch (e) { held = false; }
+      if (!held || !renderer.xr.isPresenting) return;
+      const A = S.rig4.R; if (!A.gH) return;
+      A.H.updateMatrixWorld(true);
+      const palm = A.H.localToWorld(_r8V[0].copy(A.gH));                       // the middle of his grip
+      const par = mMachete.parent; par.updateMatrixWorld(true);
+      mMachete.position.copy(par.worldToLocal(_r8V[1].copy(palm)));           // (its grip point on his palm; its turn: your controller's)
+      mMachete.updateMatrixWorld(true);
+    }
+    {
+      const baseNetK8 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetK8(dt);
+        try { shape8Knife(); } catch (e) { if (!shape8Knife.w) { shape8Knife.w = true; console.warn('[ShapeGLB] knife', e); } }
+        return r;
+      };
+    }
+    window.__r126 = { ratio: () => shape8SurvivorRatio() };
+
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
       if (!titleActive) horrorAudio.start(); // backup in case the click handler didn't get to run (on the title screen PLAY starts it)
