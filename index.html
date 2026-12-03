@@ -35054,6 +35054,7 @@
       const Fr = _l2M[1].multiplyMatrices(Ur, rl(F, _l2M[3]));
       const Hr = _l2M[2].multiplyMatrices(H.parent.matrixWorld, rl(H, _l2M[3]));
       const S0 = _l2V[0].setFromMatrixPosition(Ur), E0 = _l2V[1].setFromMatrixPosition(Fr), W0 = _l2V[2].copy(A.WF).applyMatrix4(Fr);
+      S0.addScaledVector(_l2V[9].subVectors(E0, S0), -SL2_SHOULDER_IN);   // (r131: the shoulder joint further in)
       const rootQ = C.root.getWorldQuaternion(_l2Q[0]);
       if (!W) {                                                                 // (not tracked: hanging as modelled)
         U.matrix.copy(U.userData.restM || (U.userData.restM = rl(U, new THREE.Matrix4())));
@@ -35451,7 +35452,7 @@
     //     axis, the machete locked into his right palm, the HP display on your left wrist (his left forearm).
     //     SL2_MAPS lists where he's used.
     // =====================================================================
-    const SHAPE9_RAISE = 0, SHAPE9_SHOULDER_IN = 0.3;   // (r129: no upward raise, was 0.03)
+    const SHAPE9_RAISE = 0, SHAPE9_SHOULDER_IN = 0.6;   // (r129: no upward raise, was 0.03)
     const SL2_MAPS = ['camp', 'graveyard', 'mine', 'waiting'];
     const _r9V = [0, 1, 2, 3, 4].map(() => new THREE.Vector3());
     // ---------- 1. THE SHAPE: sized and placed from the headset ----------
@@ -35999,6 +36000,475 @@
         return r;
       };
     }
+
+    // =====================================================================
+    //  r131: THE SHAPE's eyes locked to your headset; both monsters' arms up overhead; the slasher's fingers rebuilt;
+    //        blades that stick in what you stab; a spine on a cut-off head; severed limbs you can pick up
+    //  1. THE SHAPE (you, in VR): his size comes from your own standing eye height (your headset above your play-space
+    //     floor) and his mask's eyes are put exactly on your headset every frame, whatever you stand on or climb (the
+    //     ground under you used to size him, so on a raised floor he grew and your eyes dropped to his mouth).
+    //  2. Arms overhead, both monsters: the shoulder joint sits further in (THE SHAPE: SHAPE9_SHOULDER_IN now 0.6;
+    //     the slasher: SL2_SHOULDER_IN) and more of each shoulder (out to the sleeve's own width) goes with the upper
+    //     arm, so raising your hands lifts the whole upper arm and shoulder over his head instead of the arm bending
+    //     up from a shoulder that stays out flat. Your eyes' copy of each model uses the same skin.
+    //  3. The slasher's fingers: his file starts every finger bone at one point in the middle of the palm, skins the
+    //     palm to two of those finger bones and one fingertip to the hand bone itself, so fingers bent sideways, dragged
+    //     the palm with them, or kept a straight tip. Each hand is re-skinned at load along its own fingers: the palm
+    //     on the hand, each finger's first segment on its base bone, its tip on its tip bone (blended at the knuckle
+    //     and the middle joint). Each segment folds about its own knuckle, on one axis per hand across the palm
+    //     (measured from how his gloved fingers already curl). Trigger: the index finger (the one next to the thumb);
+    //     Grip: the middle / ring finger; thumbstick / A / X: the thumb.
+    //  4. Blades stick: let go of Grip while the machete's or kitchen knife's tip is in a test dummy or another
+    //     player's body and the blade stays in, moving with them; Grip it again to pull it out and the wound sprays
+    //     blood. Everyone sees it there.
+    //  5. A test dummy's cut-off head trails a bloody spine (vertebrae and cord) from its neck. Severed heads and arms
+    //     can be picked up with Grip (either hand that isn't holding a blade or the shotgun) and thrown.
+    //  6. Hallowcreek: only THE SHAPE (checked: r128's hiding, SL2_MAPS without Hallowcreek, the skin picker's guard).
+    // =====================================================================
+    const SL2_SHOULDER_IN = 0.35, SHAPE11_SLEEVE_T = -1.0, SHAPE11_SLEEVE_R = 1.6, SL2_SLEEVE_T = -0.9, SL2_SLEEVE_R = 1.6;
+    const SL2_FING_MAX = { base: 1.25, tip: 1.15, thumb: 0.9 };
+    const _r11W = [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3()), _r11M = [0, 1, 2, 3].map(() => new THREE.Matrix4()), _r11Q = new THREE.Quaternion();
+    function r11Smooth(a, b, x) { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+    // put a vertex's weights back (the heaviest four, normalised)
+    function r11Write(SI, SW, i, d) {
+      const top = [...d.entries()].filter((e) => e[1] > 1e-5).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((s, e) => s + e[1], 0) || 1;
+      for (let k = 0; k < 4; k++) { SI.setComponent(i, k, top[k] ? top[k][0] : 0); SW.setComponent(i, k, top[k] ? top[k][1] / sum : 0); }
+    }
+    function r11Weights(SI, SW, i) { const d = new Map(); for (let k = 0; k < 4; k++) { const j = SI.getComponent(i, k), w = SW.getComponent(i, k); if (w > 0) d.set(j, (d.get(j) || 0) + w); } return d; }
+    // the shoulder: what lies round the arm's line on the body side of the shoulder goes with the upper arm
+    function r11Sleeve(sk, u, axisFrom, axisTo, staticSet, tIn, rMul, measure) {
+      const g = sk.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+      const S = axisFrom, ax = axisTo.clone().sub(axisFrom), L2 = ax.lengthSq() || 1, axn = ax.clone().normalize(), v = new THREE.Vector3(), c = new THREE.Vector3();
+      const rr = [];
+      for (let i = 0; i < P.count; i += 2) {
+        let wa = 0; for (let k = 0; k < 4; k++) if (measure.has(SI.getComponent(i, k))) wa += SW.getComponent(i, k);
+        if (wa < 0.6) continue;
+        v.fromBufferAttribute(P, i).sub(S); const t = v.dot(ax) / L2; if (t < 0.05 || t > 0.8) continue;
+        rr.push(v.addScaledVector(axn, -v.dot(axn)).length());
+      }
+      rr.sort((a, b) => a - b);
+      const R = (rr.length ? rr[(rr.length * 0.5) | 0] : 0.1) * rMul;
+      let moved = 0;
+      for (let i = 0; i < P.count; i++) {
+        let ws = 0; for (let k = 0; k < 4; k++) if (staticSet.has(SI.getComponent(i, k))) ws += SW.getComponent(i, k);
+        if (ws <= 0) continue;
+        v.fromBufferAttribute(P, i).sub(S); const t = v.dot(ax) / L2; if (t > 0.2 || t < tIn - 0.1) continue;
+        c.copy(v).addScaledVector(axn, -v.dot(axn));
+        const gk = r11Smooth(tIn, tIn + 0.3, t) * (1 - r11Smooth(R * 0.85, R * 1.15, c.length()));
+        if (gk <= 0.001) continue;
+        const d = r11Weights(SI, SW, i);
+        for (const j of [...d.keys()]) if (staticSet.has(j)) { const m = d.get(j) * gk; d.set(j, d.get(j) - m); d.set(u, (d.get(u) || 0) + m); }
+        r11Write(SI, SW, i, d); moved++;
+      }
+      SI.needsUpdate = true; SW.needsUpdate = true;
+      return moved;
+    }
+    // a geometry made from this one (your eyes' copy): the same skin
+    function r11CopySkin(fromGeo, toGeo) {
+      if (!fromGeo || !toGeo || fromGeo === toGeo) return;
+      for (const k of ['skinIndex', 'skinWeight']) {
+        const a = fromGeo.attributes[k], b = toGeo.attributes[k];
+        if (a && b && a.array.length === b.array.length && a.array !== b.array) { b.array.set(a.array); b.needsUpdate = true; }
+      }
+    }
+    // ---------- 2a. THE SHAPE: more of the shoulder on the upper arm ----------
+    {
+      const basePrep11 = shapePrepare;
+      shapePrepare = function (gltf) {
+        const r = basePrep11(gltf);
+        if (!SHAPE.rig4) return r;
+        try {
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          const bones = sk.skeleton.bones, id = (n) => bones.findIndex((b) => b.name === n), bp = (i) => new THREE.Vector3().setFromMatrixPosition(sk.skeleton.boneInverses[i].clone().invert());
+          const body = id('Body'); let moved = 0;
+          for (const sd of ['L', 'R']) {
+            const u = id('UpperArm_' + sd), f = id('Forearm_' + sd), h = id('Hand_' + sd); if (u < 0 || f < 0 || h < 0 || body < 0) continue;
+            moved += r11Sleeve(sk, u, bp(u), bp(h), new Set([body]), SHAPE11_SLEEVE_T, SHAPE11_SLEEVE_R, new Set([u, f]));
+          }
+          r11CopySkin(sk.geometry, SHAPE.fpGeo);
+          console.log('[ShapeGLB] shoulders (r131): ' + moved + ' more shoulder vertices go with the upper arm');
+        } catch (e) { console.warn('[ShapeGLB] shoulders (r131)', e); }
+        return r;
+      };
+    }
+    // ---------- 1. THE SHAPE: your eyes, locked ----------
+    {
+      const baseFollow11 = shapeFollow;
+      shapeFollow = function (S, I, mode, map) {
+        const r = baseFollow11(S, I, mode, map);
+        if (!(S && S.rig4 && mode === 'eyes' && S === shapeCopies.me && renderer.xr.isPresenting && S.eyeRoot && S.eyeRoot.y > 0.05)) return r;
+        try {
+          const eye = camera.getWorldPosition(_r11W[0]), stand = headLocal.y * PLAYER_SCALE;
+          if (!(stand > 0.05)) return r;
+          if (!(S.r11h > 0) || stand > S.r11h) S.r11h = stand; else S.r11h += (stand - S.r11h) * SHAPE7_SETTLE;   // (your standing eye height)
+          const H = THREE.MathUtils.clamp(S.r11h / S.eyeRoot.y, 0.15, 3);
+          S.height = H; S.root.scale.setScalar(H);
+          const off = _r11W[1].copy(S.eyeRoot).multiplyScalar(H).applyQuaternion(S.root.quaternion);
+          S.root.position.copy(eye).sub(off);                                   // (his eyes exactly on yours)
+          S.root.updateMatrixWorld(true);
+          const fl = srcFist(I, 'L', _r11W[2]), fr = srcFist(I, 'R', _r11W[3]);
+          if (fl) shape4ArmIK(S, 'L', fl);
+          if (fr) shape4ArmIK(S, 'R', fr);
+          S.root.updateMatrixWorld(true);
+        } catch (e) { if (!shapeFollow.r11W) { shapeFollow.r11W = true; console.warn('[ShapeGLB] eyes locked', e); } }
+        return r;
+      };
+    }
+    // ---------- 2b + 3. the slasher: shoulders and hands re-skinned at load ----------
+    {
+      const basePrepSl11 = sl2Prepare;
+      sl2Prepare = function (gltf) {
+        basePrepSl11(gltf);
+        try {
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          const g = sk.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bones = sk.skeleton.bones;
+          const byName = {}; gltf.scene.traverse((o) => { if (o.isBone) byName[o.name] = o; });
+          const id = (b) => bones.indexOf(b), bp = (i) => new THREE.Vector3().setFromMatrixPosition(sk.skeleton.boneInverses[i].clone().invert());
+          const toScene = (p) => p.clone().applyMatrix4(sk.matrixWorld), meshW = (p) => p.clone().applyMatrix4(sk.matrixWorld.clone().invert());
+          const headI = bones.findIndex((b) => b.name === SL2.headName);
+          const armSet = new Set();
+          for (const sd of ['L', 'R']) { const D = SL2.sides[sd]; const H = byName[D.H]; [D.U, D.F].forEach((n) => armSet.add(id(byName[n]))); H.traverse((o) => { if (o.isBone) armSet.add(id(o)); }); }
+          const staticSet = new Set(); bones.forEach((b, i) => { if (!armSet.has(i) && i !== headI) staticSet.add(i); });
+          let movedS = 0;
+          // the shoulders
+          for (const sd of ['L', 'R']) {
+            const D = SL2.sides[sd], u = id(byName[D.U]), f = id(byName[D.F]);
+            movedS += r11Sleeve(sk, u, bp(u), bp(f), staticSet, SL2_SLEEVE_T, SL2_SLEEVE_R, new Set([u]));
+          }
+          // the hands
+          SL2.fing11 = {};
+          const v = new THREE.Vector3();
+          for (const sd of ['L', 'R']) {
+            const D = SL2.sides[sd], Hb = byName[D.H], hi = id(Hb), Wm = meshW(D.W);
+            const fingerBones = []; Hb.traverse((o) => { if (o.isBone && o !== Hb) fingerBones.push(o); });
+            const handSet = new Set([hi, ...fingerBones.map(id)]);
+            const bases = Hb.children.filter((o) => o.isBone);
+            // each tip on the base it shares the most skin with
+            const shared = (a, b) => { let n = 0; for (let i = 0; i < P.count; i++) { let wa = 0, wb = 0; for (let k = 0; k < 4; k++) { const j = SI.getComponent(i, k), w = SW.getComponent(i, k); if (j === a) wa += w; else if (j === b) wb += w; } if (wa > 0.05 && wb > 0.05) n++; } return n; };
+            const tips = fingerBones.filter((o) => !bases.includes(o));
+            for (const t of tips) {
+              let best = null, bn = -1; for (const b of bases) { const n = shared(id(b), id(t)); if (n > bn) { bn = n; best = b; } }
+              if (best && t.parent !== best) { gltf.scene.updateMatrixWorld(true); best.attach(t); }
+            }
+            const chains = bases.map((b) => ({ base: b, tip: b.children.find((o) => o.isBone) || null }));
+            // the hand bone's own skin is a finger's (the one sharing the most with it): that finger is the thumb
+            let thumb = chains[0], tn = -1;
+            for (const ch of chains) { const n = shared(hi, id(ch.base)) + (ch.tip ? shared(hi, id(ch.tip)) : 0); if (n > tn) { tn = n; thumb = ch; } }
+            const chainOf = new Map(); chains.forEach((ch, ci) => { chainOf.set(id(ch.base), ci); if (ch.tip) chainOf.set(id(ch.tip), ci); });
+            chainOf.set(hi, chains.indexOf(thumb));
+            // each vertex of the hand: its finger (by its heaviest hand bone)
+            const vc = new Int16Array(P.count).fill(-1);
+            for (let i = 0; i < P.count; i++) {
+              let best = -1, bw = 0; for (let k = 0; k < 4; k++) { const j = SI.getComponent(i, k), w = SW.getComponent(i, k); if (handSet.has(j) && w > bw) { bw = w; best = j; } }
+              if (best >= 0) vc[i] = chainOf.get(best);
+            }
+            // each finger: its line out from the wrist, its knuckle and middle joint along it
+            for (let ci = 0; ci < chains.length; ci++) {
+              const ch = chains[ci], dists = [], idx = [];
+              for (let i = 0; i < P.count; i++) if (vc[i] === ci) { idx.push(i); dists.push(v.fromBufferAttribute(P, i).distanceTo(Wm)); }
+              if (idx.length < 20) { ch.bad = true; continue; }
+              const order = idx.map((_, k) => k).sort((a, b) => dists[a] - dists[b]);
+              const far = new THREE.Vector3(); let nf = 0;
+              for (let k = Math.floor(order.length * 0.8); k < order.length; k++) { far.add(v.fromBufferAttribute(P, idx[order[k]])); nf++; }
+              far.multiplyScalar(1 / Math.max(1, nf));
+              ch.dir = far.clone().sub(Wm).normalize();
+              const ss = idx.map((i) => v.fromBufferAttribute(P, i).sub(Wm).dot(ch.dir)).sort((a, b) => a - b);
+              const lo = ss[Math.floor(ss.length * 0.05)], hiS = ss[Math.floor(ss.length * 0.97)];
+              ch.k = lo + (hiS - lo) * (ch === thumb ? 0.3 : 0.4); ch.m = lo + (hiS - lo) * 0.7; ch.dl = Math.max(1e-3, (hiS - lo) * 0.06);
+              const sec = (s0) => { const c = new THREE.Vector3(); let n = 0; for (const i of idx) { v.fromBufferAttribute(P, i); const s = v.clone().sub(Wm).dot(ch.dir); if (Math.abs(s - s0) < ch.dl * 1.5) { c.add(v); n++; } } return n ? c.multiplyScalar(1 / n) : Wm.clone().addScaledVector(ch.dir, s0); };
+              ch.pk = sec(ch.k); ch.pm = sec(ch.m);
+              ch.tipC = new THREE.Vector3(); let nt = 0;
+              for (const i of idx) { v.fromBufferAttribute(P, i); if (v.clone().sub(Wm).dot(ch.dir) > ch.m) { ch.tipC.add(v); nt++; } }
+              ch.tipC.multiplyScalar(1 / Math.max(1, nt));
+              ch.cen = new THREE.Vector3(); for (const i of idx) ch.cen.add(v.fromBufferAttribute(P, i)); ch.cen.multiplyScalar(1 / idx.length);
+            }
+            // re-skin: the palm on the hand, the first segment on the base, the tip on the tip (blended at the joints)
+            let movedH = 0;
+            for (let i = 0; i < P.count; i++) {
+              const ci = vc[i]; if (ci < 0) continue; const ch = chains[ci]; if (ch.bad) continue;
+              const d = r11Weights(SI, SW, i); let wh = 0;
+              for (const j of [...d.keys()]) if (handSet.has(j)) { wh += d.get(j); d.delete(j); }
+              if (wh <= 0) continue;
+              const s = v.fromBufferAttribute(P, i).sub(Wm).dot(ch.dir);
+              const fk = r11Smooth(ch.k - ch.dl, ch.k + ch.dl, s), fm = ch.tip ? r11Smooth(ch.m - ch.dl, ch.m + ch.dl, s) : 0;
+              const add = (j, w) => { if (w > 0) d.set(j, (d.get(j) || 0) + w); };
+              add(hi, wh * (1 - fk)); add(id(ch.base), wh * fk * (1 - fm)); if (ch.tip) add(id(ch.tip), wh * fk * fm);
+              r11Write(SI, SW, i, d); movedH++;
+            }
+            SI.needsUpdate = true; SW.needsUpdate = true;
+            // the fold: one axis per hand, across the palm (the side his fingers already curl to)
+            const good = chains.filter((ch) => !ch.bad);
+            const palm = new THREE.Vector3();
+            for (const ch of good) {
+              if (ch === thumb) continue;
+              const t = ch.tipC.clone().sub(ch.pk); t.addScaledVector(ch.dir, -t.dot(ch.dir)); if (t.lengthSq() > 1e-10) palm.add(t.normalize());
+            }
+            const avgDir = new THREE.Vector3(); for (const ch of good) if (ch !== thumb) avgDir.add(ch.dir); if (avgDir.lengthSq() < 1e-10) avgDir.copy(Wm.clone().sub(bp(id(byName[D.F]))).normalize()); avgDir.normalize();
+            if (palm.lengthSq() < 1e-10) palm.set(0, -1, 0);
+            palm.addScaledVector(avgDir, -palm.dot(avgDir)).normalize();
+            // the jobs: the thumb; the finger next to it: index (Trigger); the rest: middle / ring (Grip)
+            let index = null, idn = Infinity;
+            for (const ch of good) { if (ch === thumb) continue; const dd = ch.cen.distanceTo(thumb.cen || Wm); if (dd < idn) { idn = dd; index = ch; } }
+            SL2.fing11[sd] = good.map((ch) => ({
+              base: ch.base.name, tip: ch.tip ? ch.tip.name : null,
+              role: ch === thumb ? 'thumb' : ch === index ? 'inner' : 'outer',
+              pk: toScene(ch.pk), pm: toScene(ch.pm),
+              axis: new THREE.Vector3().crossVectors(ch.dir, palm).normalize(),   // (turning the finger's line into the palm)
+            }));
+            console.log('[SlasherGLB] ' + sd + ' hand re-skinned (' + movedH + ' vertices): ' + SL2.fing11[sd].map((f) => f.role + ' ' + f.base + (f.tip ? '>' + f.tip : '')).join(', '));
+          }
+          r11CopySkin(g, SL2.fpGeo);
+          console.log('[SlasherGLB] shoulders: ' + movedS + ' shoulder vertices go with the upper arm');
+        } catch (e) { console.warn('[SlasherGLB] shoulders / hands (r131)', e); SL2.fing11 = null; }
+      };
+    }
+    // each copy: the fingers' joints and axes in each hand's own frame
+    {
+      const baseInstSl11 = sl2Instance;
+      sl2Instance = function (firstPerson) {
+        const C = baseInstSl11(firstPerson);
+        try {
+          if (SL2.fing11) {
+            C.root.updateMatrixWorld(true);
+            C.fing11 = {};
+            for (const sd of ['L', 'R']) {
+              const A = C.arms[sd], F = SL2.fing11[sd]; if (!A || !F) continue;
+              const H = A.H, Hq = H.getWorldQuaternion(new THREE.Quaternion()).invert(), scQ = C.sc.getWorldQuaternion(new THREE.Quaternion());
+              const rl = (b) => new THREE.Matrix4().compose(b.userData.rest.p, b.userData.rest.q, b.userData.rest.s);
+              C.fing11[sd] = F.map((f) => {
+                const base = C.byName[f.base], tip = f.tip ? C.byName[f.tip] : null; if (!base) return null;
+                base.matrixAutoUpdate = false; if (tip) tip.matrixAutoUpdate = false;
+                return {
+                  role: f.role, base, tip, Rb: rl(base), Rt: tip ? rl(tip) : null,
+                  pk: H.worldToLocal(f.pk.clone().applyMatrix4(C.sc.matrixWorld)), pm: H.worldToLocal(f.pm.clone().applyMatrix4(C.sc.matrixWorld)),
+                  axis: f.axis.clone().applyQuaternion(scQ).applyQuaternion(Hq).normalize(),
+                };
+              }).filter(Boolean);
+            }
+          }
+        } catch (e) { console.warn('[SlasherGLB] fingers (copy)', e); C.fing11 = null; }
+        return C;
+      };
+    }
+    function r11About(out, p, axis, a) {
+      _r11M[3].makeTranslation(-p.x, -p.y, -p.z);
+      out.makeRotationAxis(axis, a).multiply(_r11M[3]);
+      out.elements[12] += p.x; out.elements[13] += p.y; out.elements[14] += p.z;
+      return out;
+    }
+    {
+      const baseFingers11 = sl2Fingers;
+      sl2Fingers = function (C, I) {
+        baseFingers11(C, I);                                                  // (the inputs, smoothed: C.curl)
+        if (!C.fing11) return;
+        for (const sd of ['L', 'R']) {
+          const L = C.fing11[sd], A = C.arms[sd]; if (!L || !A) continue;
+          const s = C.curl[sd], amt = { thumb: s.b, inner: s.t, outer: s.g };
+          for (const f of L) {
+            const c = THREE.MathUtils.clamp(amt[f.role] || 0, 0, 1);
+            const ab = c * (f.role === 'thumb' ? SL2_FING_MAX.thumb : SL2_FING_MAX.base), at = c * SL2_FING_MAX.tip;
+            f.base.matrix.copy(r11About(_r11M[0], f.pk, f.axis, ab)).multiply(f.Rb);
+            if (f.tip) f.tip.matrix.copy(f.Rb).invert().multiply(r11About(_r11M[1], f.pm, f.axis, at)).multiply(f.Rb).multiply(f.Rt);
+          }
+          A.H.updateMatrixWorld(true);
+        }
+      };
+    }
+    // ---------- 4. blades that stick ----------
+    const STICK = { on: false, kind: null, d: null, r: null, off: new THREE.Matrix4(), wound: new THREE.Vector3(), dir: new THREE.Vector3() };
+    const _bkM = new THREE.Matrix4(), _bkQ = new THREE.Quaternion(), _bkV = new THREE.Vector3(), _bkS = new THREE.Vector3(1, 1, 1);
+    // a target's frame: a dummy's body, or a player (their head, turned with them)
+    function stickFrame(out) {
+      if (STICK.kind === 'dummy' && STICK.d && STICK.d.body) { STICK.d.body.updateMatrixWorld(true); return out.copy(STICK.d.body.matrixWorld); }
+      if (STICK.kind === 'player' && STICK.r && STICK.r.pos) return out.compose(STICK.r.pos, _bkQ.setFromAxisAngle(_sY, +STICK.r.yaw || 0), _bkS);
+      return null;
+    }
+    function stickTarget(tip) {
+      try {
+        if (DEVR.inRoom) for (const d of DMY.list) { const hp = new THREE.Vector3(); if (d.body && dmyDist(d, tip, hp) < DMY_R + 0.02) return { kind: 'dummy', d }; }
+      } catch (e) { }
+      try {
+        for (const r of netPeers().values()) {
+          if (!r || !r.pos || !r.st || r.st.m !== currentMap || r.st.r === 'm') continue;
+          const a = _bkV.copy(r.pos), t = THREE.MathUtils.clamp((a.y - tip.y) / 0.45, 0, 1);
+          const px = a.x, py = a.y - t * 0.45, pz = a.z;
+          if (Math.hypot(tip.x - px, tip.y - py, tip.z - pz) < 0.11) return { kind: 'player', r };
+        }
+      } catch (e) { }
+      return null;
+    }
+    {
+      const baseDrop11 = macheteDrop;
+      macheteDrop = function (vel) {
+        let T = null, tip = null;
+        try { if (playerRole === 'monster' && renderer.xr.isPresenting) { mMachete.updateWorldMatrix(true, false); tip = mMachete.localToWorld(new THREE.Vector3(0, 0, MACHETE_BLADE.z1)); T = stickTarget(tip); } } catch (e) { T = null; }
+        const r = baseDrop11(vel);
+        if (T) {
+          try {
+            STICK.on = true; STICK.kind = T.kind; STICK.d = T.d || null; STICK.r = T.r || null;
+            mMachete.updateMatrixWorld(true);
+            const F = stickFrame(_bkM); if (!F) { STICK.on = false; return r; }
+            STICK.off.copy(F).invert().multiply(mMachete.matrixWorld);
+            MCH.landed = true; MCH.vel.set(0, 0, 0); MCH.spin.set(0, 0, 0);
+            STICK.wound.copy(tip);
+            mMachete.localToWorld(STICK.dir.set(0, 0, -1)).sub(mMachete.getWorldPosition(_bkV)).normalize();
+            try { for (let k = 0; k < 6; k++) bloodDrop(tip.x, tip.y, tip.z, (Math.random() - 0.5) * 0.4, 0.2 + Math.random() * 0.4, (Math.random() - 0.5) * 0.4, 0.006 + Math.random() * 0.006); } catch (e) { }
+            try { gameAudio.squelch(0.5, 1.2); } catch (e) { }
+            if (performance.now() - (MCH.toastT || 0) > 600) { MCH.toastT = performance.now(); showToast(`${monBladeName()} STUCK IN`, 'Grip it to pull it out'); }
+            netSendState(true);
+          } catch (e) { STICK.on = false; }
+        }
+        return r;
+      };
+    }
+    {
+      const baseToHand11 = macheteToHand;
+      macheteToHand = function () {
+        if (STICK.on) {
+          // pulled out: the wound sprays
+          try {
+            const F = stickFrame(_bkM);
+            const at = F ? new THREE.Vector3(0, 0, MACHETE_BLADE.z1).applyMatrix4(new THREE.Matrix4().multiplyMatrices(F, STICK.off)) : STICK.wound.clone();
+            const out = STICK.dir.clone().negate();
+            gvSpray(at, out, 80, 1.5); gvFloorHit(at, out, 1);
+            for (let k = 0; k < 16; k++) bloodDrop(at.x, at.y, at.z, out.x * (0.6 + Math.random()) + (Math.random() - 0.5) * 0.5, 0.4 + Math.random() * 1.4, out.z * (0.6 + Math.random()) + (Math.random() - 0.5) * 0.5, 0.008 + Math.random() * 0.01);
+            camera.getWorldPosition(_bkV); gameAudio.squelch(_bkV.distanceTo(at), 1.6);
+            const i = rightHandIndex(); pulse(controllers[i], 1.0, 120);
+          } catch (e) { }
+          STICK.on = false; STICK.d = STICK.r = null;
+        }
+        return baseToHand11();
+      };
+    }
+    function updateStuckBlade() {
+      if (!STICK.on) return;
+      if (MCH.state !== 'world') { STICK.on = false; return; }
+      const F = stickFrame(_bkM);
+      const gone = !F || (STICK.kind === 'dummy' && !DEVR.inRoom) || (STICK.kind === 'player' && (!netPeers().has(STICK.r && STICK.r.id) && ![...netPeers().values()].includes(STICK.r)));
+      if (gone) { STICK.on = false; MCH.landed = false; MCH.vel.set(0, 0, 0); return; }   // (its target's gone: it falls)
+      _bkM.multiply(STICK.off);
+      if (mMachete.parent !== scene) scene.attach(mMachete);
+      _bkM.decompose(mMachete.position, mMachete.quaternion, mMachete.scale);
+      mMachete.updateMatrixWorld(true);
+    }
+    {
+      const baseNetSt = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetSt(dt);
+        try { updateStuckBlade(); } catch (e) { if (!STICK.w) { STICK.w = true; console.warn('[Blade] stuck', e); } }
+        return r;
+      };
+    }
+    // everyone sees it stuck (and turned) where it is
+    {
+      const baseSE11 = r67StateExtra;
+      r67StateExtra = function (d) {
+        baseSE11(d);
+        if (playerRole === 'monster' && MCH.state === 'world' && STICK.on) { const q = mMachete.quaternion; d.mq = [r3(q.x), r3(q.y), r3(q.z), r3(q.w)]; }
+      };
+    }
+    {
+      const baseOS11 = netOnState;
+      netOnState = function (id, d) { const r = baseOS11(id, d); const p = netPeers().get(id); if (p && p.st && d) p.st.mq = Array.isArray(d.mq) ? d.mq : null; return r; };
+    }
+    {
+      const baseRM11 = remoteMachete;
+      remoteMachete = function (r, I, s) {
+        const out = baseRM11(r, I, s);
+        try { const M = r.monGlbMachete; if (M && s && s.mu && Array.isArray(s.mw) && Array.isArray(s.mq)) M.quaternion.set(+s.mq[0] || 0, +s.mq[1] || 0, +s.mq[2] || 0, +s.mq[3] || 1).normalize(); } catch (e) { }
+        return out;
+      };
+    }
+    // ---------- 5a. a spine trailing from a cut-off head ----------
+    const SPINE_BONE = new THREE.MeshStandardMaterial({ color: 0xd9cfbf, roughness: 0.55, metalness: 0 });
+    const SPINE_GORE = new THREE.MeshStandardMaterial({ color: 0x5a0507, roughness: 0.35, metalness: 0, emissive: 0x120000 });
+    function addSpine(g) {
+      const cut = g.userData.cut, far = g.userData.dmxFar; if (!cut || !far) return;
+      const R = g.userData.dmxR || 0.08, dir = cut.clone().sub(far).normalize();
+      const side = new THREE.Vector3(1, 0, 0); if (Math.abs(side.dot(dir)) > 0.9) side.set(0, 0, 1);
+      const bend = new THREE.Vector3().crossVectors(dir, side).normalize();
+      const sp = new THREE.Group(); sp.name = 'spine';
+      const n = 6, step = R * 0.24, vr = R * 0.2;
+      const cord = [];
+      let p = cut.clone(), d = dir.clone();
+      for (let k = 0; k < n; k++) {
+        const s = 1 - k * 0.06;
+        const vb = new THREE.Mesh(new THREE.CylinderGeometry(vr * s, vr * s * 1.05, step * 0.62, 10), SPINE_BONE);
+        vb.position.copy(p).addScaledVector(d, step * 0.5); vb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(vr * s * 0.92, vr * s * 0.92, step * 0.3, 10), SPINE_GORE);
+        disc.position.copy(p).addScaledVector(d, step * 0.95); disc.quaternion.copy(vb.quaternion);
+        const proc = new THREE.Mesh(new THREE.BoxGeometry(vr * 0.5 * s, step * 0.45, vr * 1.1 * s), SPINE_BONE);   // (the spinous process, out the back)
+        proc.position.copy(p).addScaledVector(d, step * 0.5).addScaledVector(bend, vr * 1.25 * s); proc.quaternion.copy(vb.quaternion);
+        sp.add(vb, disc, proc);
+        cord.push(p.clone());
+        p = p.clone().addScaledVector(d, step); d = d.clone().applyAxisAngle(side, 0.09).normalize();   // (hanging, a little curled)
+      }
+      cord.push(p.clone().addScaledVector(d, step * 0.8));
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cord), 24, vr * 0.42, 8, false), SPINE_GORE);   // (the bloody cord through it)
+      sp.add(tube);
+      sp.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.userData.kcSkip = true; o.raycast = () => { }; } });
+      g.add(sp);
+      g.userData.spineEnd = p.clone();
+    }
+    {
+      const baseSever11 = dsvSever;
+      dsvSever = function (d, part, at, dir) {
+        const ok = baseSever11(d, part, at, dir);
+        if (ok && part === 'H') { try { const P = DSV.pieces[DSV.pieces.length - 1]; if (P && P.d === d && P.g && !P.g.getObjectByName('spine')) addSpine(P.g); } catch (e) { console.warn('[Dummy] spine', e); } }
+        return ok;
+      };
+    }
+    // ---------- 5b. severed limbs you can pick up ----------
+    const PCK = { held: [null, null], prev: [false, false], last: [new THREE.Vector3(), new THREE.Vector3()], vel: [new THREE.Vector3(), new THREE.Vector3()] };
+    function updatePieceGrabs(dt) {
+      if (!renderer.xr.isPresenting || !DEVR.inRoom) { for (let i = 0; i < 2; i++) { if (PCK.held[i]) { PCK.held[i].P.rest = false; PCK.held[i] = null; } } return; }
+      for (let i = 0; i < hands.length && i < 2; i++) {
+        const c = controllers[i], h = hands[i];
+        const bs = c && c.userData.inputSource && c.userData.inputSource.gamepad && c.userData.inputSource.gamepad.buttons;
+        const grip = !!(bs && bs[1] && bs[1].pressed), edge = grip && !PCK.prev[i]; PCK.prev[i] = grip;
+        if (!h || !h.tracked) { if (PCK.held[i]) { PCK.held[i].P.rest = false; PCK.held[i] = null; } continue; }
+        const hp = h.follower.getWorldPosition(new THREE.Vector3());
+        if (dt > 0) PCK.vel[i].subVectors(hp, PCK.last[i]).multiplyScalar(1 / Math.max(dt, 1 / 120));
+        PCK.last[i].copy(hp);
+        const G = PCK.held[i];
+        if (G) {
+          if (!grip || !DSV.pieces.includes(G.P)) {                            // let go: thrown with your hand's speed
+            if (DSV.pieces.includes(G.P)) { G.P.rest = false; G.P.v.copy(PCK.vel[i]).clampLength(0, 8); G.P.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(4); G.P.t = 0; }
+            PCK.held[i] = null; continue;
+          }
+          h.follower.updateMatrixWorld(true);
+          _r11M[2].multiplyMatrices(h.follower.matrixWorld, G.off).decompose(G.P.g.position, G.P.g.quaternion, _r11W[4]);
+          G.P.g.updateMatrixWorld(true); G.P.rest = true; G.P.t = 0;
+          continue;
+        }
+        if (!edge) continue;
+        if (playerRole === 'monster' && i === rightHandIndex() && MCH.state === 'hand') continue;   // (the blade hand)
+        if (DEV2.sg && DEV2.sg.held === i) continue;                           // (the shotgun hand)
+        if (typeof DSV_GRAB !== 'undefined' && DSV_GRAB[i]) continue;          // (already pulling at a dummy)
+        let best = null, bd = Infinity;
+        for (const P of DSV.pieces) {
+          if (PCK.held.some((x) => x && x.P === P)) continue;
+          const dd = P.g.getWorldPosition(_r11W[5]).distanceTo(hp);
+          if (dd < (P.r || 0.06) + 0.1 && dd < bd) { bd = dd; best = P; }
+        }
+        if (best) {
+          h.follower.updateMatrixWorld(true); best.g.updateMatrixWorld(true);
+          PCK.held[i] = { P: best, off: h.follower.matrixWorld.clone().invert().multiply(best.g.matrixWorld) };
+          best.rest = true; best.v.set(0, 0, 0); best.w.set(0, 0, 0);
+          pulse(c, 0.5, 50);
+          try { bloodDrop(hp.x, hp.y, hp.z, 0, -0.2, 0, 0.007); } catch (e) { }
+        }
+      }
+    }
+    {
+      const baseNetPk = updateNet;
+      updateNet = function (dt) {
+        const r = baseNetPk(dt);
+        try { updatePieceGrabs(dt || 0.016); } catch (e) { if (!PCK.w) { PCK.w = true; console.warn('[Dummy] piece grabs', e); } }
+        return r;
+      };
+    }
+    window.__r131 = { STICK, PCK, fing: () => SL2.fing11 };
 
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
