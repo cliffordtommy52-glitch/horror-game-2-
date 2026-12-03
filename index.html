@@ -6323,6 +6323,12 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'NEW', date: '03/12/26', title: 'NEW SUMMER CAMP SLASHER',
+        text: "The Summer Camp Slasher has a brand new rigged model (no more squishy mask) on the Camp, the graveyard, the mine, the waiting room and the dev room. As him your eyes sit right at his mask's eye holes at any height, his arms reach for your controllers like a survivor's, his wrists turn with yours, Trigger and Grip curl his fingers into his palm, the machete sits in his right hand and your HP display on his left forearm. Hallowcreek's monster is only ever THE SHAPE." },
+      { tag: 'FIX', date: '03/12/26', title: "THE SHAPE: EYES, ARMS & KNIFE",
+        text: "THE SHAPE's eyes now sit exactly on your headset (measured on his model). His arms have a survivor's length and reach, straighten when you reach to the floor or overhead, swing from the shoulder, and his hands turn 1-to-1 with your controllers. Trigger curls his index finger, Grip the outer one and the thumbstick or A / X his thumb, all folding into the palm, and the kitchen knife sits steady in his right hand." },
+      { tag: 'FIX', date: '03/12/26', title: 'TEST DUMMIES LOSE THEIR HEADS',
+        text: "As the monster, a slash anywhere through a test dummy's head now cuts it off, and the head (like the arms) flies off, bleeds and lies on the floor even after the dummy resets and grows a new one. The survivors' hand.glb hands are as before: matte dark charcoal-brown, Trigger, Grip and thumb fingers." },
       { tag: 'FIX', date: '02/12/26', title: 'MONSTERS STAND TALL, PULL LIMBS OFF',
         text: "THE SHAPE stays upright and seated on the floor (only his head turns), with sealed shoulders and smooth stand-in arms again. The Summer Camp Slasher is 1.4x a survivor and his feet stay on the floor; his fingers fold straight in, all three joints. The machete is a heavier cleaver. Dev room dummies: no more stretched shreds when a limb comes off. Grip a dummy's arm or head and pull to tear it off; the stump squirts and spatters whoever is close." },
       { tag: 'FIX', date: '02/12/26', title: 'SHAPE ARMS, HANDS, MIRROR & GORE',
@@ -35058,7 +35064,7 @@
       // the 2-bone solve (the survivor's pole and reach), on arms SL2_ARM_LEN long
       let la = S0.distanceTo(E0) * SL2_ARM_LEN, lb = E0.distanceTo(W0) * SL2_ARM_LEN;
       const d0 = _l2V[3].subVectors(W, S0); let d = Math.max(1e-4, d0.length());
-      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-4), 1, SL2_STRETCH_MAX);
+      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-4), SL2_STRAIGHT, SL2_STRETCH_MAX);   // (r130: straight from SL2_STRAIGHT of full length, was 1)
       la *= k; lb *= k; const kk = SL2_ARM_LEN * k;
       d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
       const dir = d0.normalize();
@@ -35868,6 +35874,129 @@
             console.log('[SlasherGLB] eyes measured on the model: ' + SL2.eye.toArray().map((x) => x.toFixed(3)).join(', ') + ' (was ' + was.toArray().map((x) => x.toFixed(3)).join(', ') + ')');
           }
         } catch (err) { console.warn('[SlasherGLB] eye measure', err); }
+      };
+    }
+
+    // =====================================================================
+    //  r130: the slasher's eyes locked to your headset at any height; THE SHAPE's arms straighten; dummy heads stay off
+    //  1. SUMMER CAMP SLASHER (you, in VR): his mask's eyes are now put exactly on your headset every frame, whatever
+    //     you stand on or climb: his size comes from your own standing eye height (your headset's height above your
+    //     play-space floor, which climbing doesn't change), not from the ground under you, so nothing drifts when you
+    //     climb, jump or swing up onto things. Other players' slashers are locked to their heads the same way. The AI's
+    //     stays on its ground. Its arms also straighten like THE SHAPE's (below).
+    //  2. THE SHAPE's arms: reaching straight down to the floor or straight up, the arm now extends straight instead of
+    //     bending at the elbow: when your hand is between SHAPE11_STRAIGHT and the arm's full length away, the upper
+    //     arm and forearm shorten a little (lengthwise) to keep it straight; only closer than that does the elbow bend
+    //     (down and outwards, the survivor's pole). Past full length they stretch as before. (Nothing else on him.)
+    //  3. Test dummies: a severed head (or arm) now stays where it fell. Before, a cut that also took the dummy's last
+    //     HP had the dummy reset 3 seconds later, and that reset swept its fallen pieces away, so the head seemed to pop
+    //     back on. Now the dummy's limbs grow back on reset as before, and the pieces it lost keep lying on the floor
+    //     (their own 45 second timer, or until you leave the dev room).
+    // =====================================================================
+    const SHAPE11_STRAIGHT = 0.78, SL2_STRAIGHT = 0.78;
+    const _r11V = [0, 1].map(() => new THREE.Vector3());
+    // ---------- 1. the slasher's eyes on your headset ----------
+    sl2Pose = function (C, I, kind, r) {
+      const map = kind === 'ai' ? ai.map : (kind === 'peer' && r && r.st ? r.st.m : currentMap);
+      I.root.updateMatrixWorld(true);
+      let eye = null, stand = null;
+      if (kind === 'me' && renderer.xr.isPresenting) {
+        eye = camera.getWorldPosition(_l2V[0]);
+        stand = headLocal.y * PLAYER_SCALE;                                     // (your eyes above your own floor: climbing doesn't change it)
+      } else if (kind === 'peer' && r && r.pos) eye = _l2V[0].copy(r.pos);
+      else eye = I.eye ? I.eye.getWorldPosition(_l2V[0]) : I.root.getWorldPosition(_l2V[0]).setY(I.root.position.y + 1);
+      _l2E.setFromQuaternion(I.root.quaternion, 'YXZ'); const yaw = _l2E.y;
+      const floor = kind === 'ai' ? groundY(map, eye.x, eye.z) : floorUnder(map, eye.x, eye.z);
+      const cur = stand != null ? stand : eye.y - floor; if (!(cur > 0.05)) return;
+      if (kind === 'ai' || !(C.h > 0) || cur > C.h) C.h = cur; else C.h += (cur - C.h) * SL2_SETTLE;
+      const Hs = C.h / (1 + SL2_LIFT);
+      // the AI: on its ground; players: the eyes exactly on the head (the hem SL2_LIFT above the floor when standing)
+      C.root.position.set(eye.x, kind === 'ai' ? floor + SL2_LIFT * Hs : eye.y - Hs, eye.z);
+      C.root.rotation.set(0, yaw, 0, 'YXZ');
+      C.root.scale.setScalar(Hs);
+      C.root.updateMatrixWorld(true);
+      let lookQ = null;
+      try { if (kind === 'me') lookQ = camera.getWorldQuaternion(new THREE.Quaternion()); else if (kind === 'peer' && r && r.quat) lookQ = r.quat.clone(); } catch (e) { lookQ = null; }
+      sl2Head(C, I, lookQ);
+      const ctl = kind === 'ai' ? null : shape6Controllers(null, I);
+      for (const sd of ['L', 'R']) {
+        let W = null, q = null;
+        if (ctl && ctl[sd]) { W = ctl[sd].W; q = ctl[sd].q; }
+        else if (kind !== 'me' || !renderer.xr.isPresenting) { const f = srcFist(I, sd, new THREE.Vector3()); if (f) W = f; }
+        try { sl2Arm(C, sd, W, q); } catch (e) { if (!sl2Pose.aW) { sl2Pose.aW = true; console.warn('[SlasherGLB] arm', e); } }
+      }
+      sl2Fingers(C, I);
+      C.root.updateMatrixWorld(true);
+    };
+    // ---------- 2. THE SHAPE's arm solve: straight until the hand is close ----------
+    shape6ArmIK = function (Sx, sd, W, qc) {
+      const A = Sx.rig4 && Sx.rig4[sd]; if (!A || !A.kH || !A.tH) return false;
+      const { U, F, H } = A;
+      for (const b of [U, F, H]) b.matrixAutoUpdate = false;
+      Sx.root.updateMatrixWorld(true);
+      const rl = (b, m) => m.compose(b.userData.rest.p, b.userData.rest.q, _r6One);
+      const Ur = _r6M[0].multiplyMatrices(U.parent.matrixWorld, rl(U, _r6M[3]));
+      const Fr = _r6M[1].multiplyMatrices(F.parent.matrixWorld, rl(F, _r6M[3]));
+      const Hr = _r6M[2].multiplyMatrices(Fr, rl(H, _r6M[3]));
+      const Sb = _r6V[0].setFromMatrixPosition(Ur), W0 = _r6V[1].setFromMatrixPosition(Hr), E0 = _r6V[2].copy(A.eU).applyMatrix4(Ur);
+      const S0 = Sb.clone().addScaledVector(W0.clone().sub(Sb), -SHAPE9_SHOULDER_IN);
+      Hr.decompose(_r6P, _r6Q[0], _r6S); const qHr = _r6Q[0], hScale = _r6S.clone();
+      const rootQ = Sx.root.getWorldQuaternion(_r6Q[1]), rs = Sx.root.getWorldScale(_r6V[3]).x || 1;
+      const Sh = _r6V[4].copy(S0);
+      if (Sx === shapeCopies.me) Sh.add(_r6V[5].set(A.sign * SHAPE4_FP_WIDEN, 0, -SHAPE4_FP_BACK).applyQuaternion(rootQ).multiplyScalar(rs));
+      const K0 = A.kH.clone().applyMatrix4(Hr), T0 = A.tH.clone().applyMatrix4(Hr);
+      const fM = K0.clone().sub(W0), tM = T0.sub(K0);
+      const bM = new THREE.Vector3().crossVectors(fM, tM).multiplyScalar(sd === 'R' ? 1 : -1);
+      const fW = _r6V[6].set(0, -1, 0).applyQuaternion(qc), bW = _r6V[7].set(sd === 'L' ? -1 : 1, 0, 0).applyQuaternion(qc);
+      const qT = shape6Basis(new THREE.Quaternion(), fW, bW), qM = shape6Basis(new THREE.Quaternion(), fM, bM);
+      const qHand = qT.multiply(qM.invert()).multiply(qHr);
+      const la0 = S0.distanceTo(E0), lb0 = E0.distanceTo(W0);
+      const shH = Math.max(1e-3, Sh.y - Sx.root.position.y);
+      const armLen = THREE.MathUtils.clamp((shape8SurvivorRatio() * shH) / Math.max(1e-4, la0 + lb0), 0.3, 1.3);
+      let la = la0 * armLen, lb = lb0 * armLen;
+      const d0 = _r6V[8].subVectors(W, Sh); let d = Math.max(1e-4, d0.length());
+      // straight from SHAPE11_STRAIGHT of full length outwards (shortened a little), stretched past it
+      const k = THREE.MathUtils.clamp(d / (la + lb - 1e-4), SHAPE11_STRAIGHT, SHAPE6_STRETCH_MAX);
+      la *= k; lb *= k;
+      const kk = armLen * k;
+      d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-4, (la + lb) * 0.999);
+      const dir = d0.normalize();
+      const x = Math.min(la, (la * la - lb * lb + d * d) / (2 * d)), h = Math.sqrt(Math.max(0, la * la - x * x));
+      const pole = _r6V[9].set(A.sign * 0.6, -1, -0.35).applyQuaternion(rootQ);
+      pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
+      pole.normalize();
+      const E = Sh.clone().addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = Sh.clone().addScaledVector(dir, d);
+      const au = E0.clone().sub(S0).normalize(), qU = _r6Q[2].setFromUnitVectors(au, E.clone().sub(Sh).normalize());
+      const Uw = shape5Limb(_r6M[3], S0, Sh, qU, au, kk, SHAPE4_ARM_SLIM).multiply(Ur);
+      U.matrix.copy(U.parent.matrixWorld).invert().multiply(Uw); U.updateMatrixWorld(true);
+      const af = W0.clone().sub(E0).normalize(), qF = _r6Q[3].setFromUnitVectors(af, Wd.clone().sub(E).normalize());
+      const Fw = shape5Limb(_r6M[4], E0, E, qF, af, kk, SHAPE4_ARM_SLIM).multiply(Fr);
+      F.matrix.copy(F.parent.matrixWorld).invert().multiply(Fw);
+      const Hw = new THREE.Matrix4().compose(Wd, qHand, hScale);
+      H.matrix.copy(Fw).invert().multiply(Hw);
+      F.updateMatrixWorld(true);
+      return true;
+    };
+    // ---------- 3. the test dummies: what falls off stays on the floor ----------
+    let dsvKeepPieces = false;
+    {
+      const baseReset11 = dmyReset;
+      dmyReset = function (d, fromDown) { dsvKeepPieces = true; try { return baseReset11(d, fromDown); } finally { dsvKeepPieces = false; } };
+    }
+    {
+      const baseRestore11 = dsvRestore;
+      dsvRestore = function (d) {
+        if (dsvKeepPieces && d) for (const P of DSV.pieces) if (P.d === d) P.d = null;   // (a reset: the pieces are no longer the dummy's, they stay)
+        return baseRestore11(d);
+      };
+    }
+    {
+      const baseNet11 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNet11(dt);
+        try { if (!DEVR.inRoom && DSV.pieces.length) for (const P of [...DSV.pieces]) dsvDrop(P); } catch (e) { }   // (out of the dev room: swept away)
+        return r;
       };
     }
 
