@@ -6323,6 +6323,8 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'UPDATE', date: '04/12/26', title: 'STRING-CHEESE FLESH',
+        text: "When you tear a part off with both hands, more strands now stretch across the gap, and a third of them are white tissue among the glossy red muscle and tendon. On other players too: as you pull, the flesh stretches out of their arm, head or middle into your hand, then snaps and whips back." },
       { tag: 'FIX', date: '04/12/26', title: 'PLAYTEST FIXES: MONKEY DUMMIES, MONSTERS ON THEIR FEET, BUCKSHOT',
         text: "The proboscis monkey loads as your survivor body (hands, talking mouth, blinking) even without the old survivor.glb, for you and everyone else. The test dummies are now proboscis monkeys you can cut, shoot and rip apart: arms and heads off with bone and meat wounds and a dangling spine, the torso ripped or slashed in half with ribs and organs, spurting stumps, pools, and every piece grabbable. The Summer Camp Slasher and THE SHAPE stand on the floor again with their eyes on yours (they were sized too big and sank in). THE SHAPE's thumb curls into his palm. The shotgun fires a 9-pellet buckshot spread, one shot per pull, 1/1 to 0/1 SHELLS and back when it's pumped." },
       { tag: 'NEW', date: '03/12/26', title: 'RIP THEM APART WITH BOTH HANDS',
@@ -37528,7 +37530,7 @@
     }
     function gxTubeDone(m) { const g = m.geometry; g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.color.needsUpdate = true; g.computeBoundingSphere(); }
     function gxTubeFree(m) { if (m.parent) m.parent.remove(m); m.geometry.dispose(); }
-    const GX_COLS = [new THREE.Color(0x6a0505), new THREE.Color(0xa01010), new THREE.Color(0x7d0a0a), new THREE.Color(0xd8c4aa)];
+    const GX_COLS = [new THREE.Color(0x6a0505), new THREE.Color(0xa01010), new THREE.Color(0x7d0a0a), new THREE.Color(0xd8c4aa), new THREE.Color(0xf4ecdc), new THREE.Color(0xe8d4c4)];   // (r138: + white 'string-cheese' tissue)
     // ---------- 1b. the stretching gap: wet strands of muscle, tendon and blood from one side to the other ----------
     const GX_BR_PTS = 9;
     function gxBridge(n) {
@@ -37536,7 +37538,7 @@
       const st = Array.from({ length: n }, (_, i) => {
         const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 0.8, a2 = a + (Math.random() - 0.5) * 0.8, r2 = Math.sqrt(Math.random()) * 0.8;
         return { oa: [Math.cos(a) * r, Math.sin(a) * r], ob: [Math.cos(a2) * r2, Math.sin(a2) * r2], br: 0.45 + Math.random() * 0.55, w: 0.5 + Math.random() * 0.8,
-                 col: GX_COLS[i % 4 === 3 ? 3 : i % 3], broken: -1, whip: (Math.random() - 0.5) * 2 };
+                 col: GX_COLS[i % 3 === 2 ? 4 + (i % 2) : i % 4 === 3 ? 3 : i % 3], broken: -1, whip: (Math.random() - 0.5) * 2 };
       });
       return { m, st, n, snapT: -1, pts: Array.from({ length: GX_BR_PTS }, () => new THREE.Vector3()) };
     }
@@ -37968,7 +37970,7 @@
           T.halves = [h0, h1];
         }
         for (let i = 0; i < 2; i++) { const hf = T.halves[i]; hf.held = 50 + i; hf.rest = false; hf.holder.updateMatrixWorld(true); hf.gxOff = handWorldMatrix(i, _gxM).invert().multiply(hf.holder.matrixWorld); }
-        T.bridge = gxBridge(16);
+        T.bridge = gxBridge(24);
         try { gvSpray(p, n, 60, 1.4); bloodBurst(p, 40, 1); meatChunks(p, 8); camera.getWorldPosition(_gxV[10]); kcAudio.crunch(_gxV[10].distanceTo(p), 1.6); } catch (e) { }
         try { showToast(`${d.name}: RIPPED IN HALF`, 'It grows back in a few seconds'); } catch (e) { }
         return true;
@@ -37983,7 +37985,7 @@
       T.piece = P; T.off = h.follower.matrixWorld.clone().invert().multiply(P.g.matrixWorld);
       P.rest = true; P.v.set(0, 0, 0); P.w.set(0, 0, 0);
       T.cap = d.sev && d.sev[T.part] && d.sev[T.part].cap;
-      T.bridge = gxBridge(T.part === 'H' ? 14 : 11);
+      T.bridge = gxBridge(T.part === 'H' ? 18 : 16);
       return true;
     }
     function gxDummyHold(T) {
@@ -38060,6 +38062,14 @@
       try { for (let i = 0; i < 2; i++) if (hands[i] && hands[i].tracked) dsvResidue(hands[i].last, _gxV[13].set(0, 1, 0), 1.2); } catch (e) { }
     }
     const GX_GAP_A = new THREE.Vector3(), GX_GAP_B = new THREE.Vector3();
+    // (r138) a survivor's grabbed part and your pulling hand (torso: your two hands)
+    function gxPeerGap(T, r, A, B) {
+      if (T.part === 'T') { A.copy(hands[0].last); B.copy(hands[1].last); return [0.08, 0.08]; }
+      const li = T.limbHand; if (li < 0 || !hands[li] || !hands[li].tracked) return null;
+      if (!partPos(r, T.part, A)) return null;
+      B.copy(hands[li].last);
+      return [T.part === 'H' ? 0.06 : 0.045, 0.035];
+    }
     function gxHalfAlive(hf) { return halves.includes(hf) || (typeof MK !== 'undefined' && MK.halves.includes(hf)); }
     function updateTwoHand(dt) {
       gxHandVel(dt);
@@ -38068,7 +38078,7 @@
       if (GX.after) {
         const F = GX.after;
         let alive = false;
-        try { const rr = F.T ? gxDummyGap(F.T, GX_GAP_A, GX_GAP_B) : null; if (rr) alive = gxBridgeUpdate(F.bridge, GX_GAP_A, rr[0], GX_GAP_B, rr[1], 1, dt); } catch (e) { }
+        try { const rr = F.get ? F.get(GX_GAP_A, GX_GAP_B) : F.T ? gxDummyGap(F.T, GX_GAP_A, GX_GAP_B) : null; if (rr) alive = gxBridgeUpdate(F.bridge, GX_GAP_A, rr[0], GX_GAP_B, rr[1], 1, dt); } catch (e) { }
         if (!alive) { gxTubeFree(F.bridge.m); GX.after = null; }
       }
       const vr = renderer.xr.isPresenting;
@@ -38089,10 +38099,24 @@
       const sep = ok ? hands[0].last.distanceTo(hands[1].last) - T.s0 : 0;
       if (T.kind === 'peer') {
         const r = netPeers().get(T.id);
-        if (!held || !r || !r.st || r.st.hp <= 0 || r.st.m !== currentMap) { GX.th = null; return; }
+        if (!held || !r || !r.st || r.st.hp <= 0 || r.st.m !== currentMap) { GX.th = null; if (T.bridge) gxTubeFree(T.bridge.m); return; }
         const u = Math.max(0, sep / GX_PEER_SNAP);
         gxTension(Math.min(1, u));
-        if (u >= 1 && T.t > 0.1) { GX.th = null; gxPeerTear(T); }
+        // (r138) the flesh stretching out of them into your hand (both hands on the torso: between your hands)
+        try {
+          const gap = gxPeerGap(T, r, GX_GAP_A, GX_GAP_B);
+          if (gap && sep > 0.03) { if (!T.bridge) T.bridge = gxBridge(T.part === 'T' ? 22 : 16); gxBridgeUpdate(T.bridge, GX_GAP_A, gap[0], GX_GAP_B, gap[1], Math.min(0.99, u), dt); }
+        } catch (e) { }
+        if (u >= 1 && T.t > 0.1) {
+          GX.th = null;
+          if (T.bridge) {
+            const A0 = GX_GAP_A.clone(), B0 = GX_GAP_B.clone(), li = T.limbHand;
+            const rA = T.part === 'H' ? 0.06 : T.part === 'T' ? 0.08 : 0.045, rB = 0.035;
+            T.bridge.snapT = 0; if (GX.after) gxTubeFree(GX.after.bridge.m);
+            GX.after = { bridge: T.bridge, get: (A, B) => { A.copy(A0); if (li >= 0 && hands[li] && hands[li].tracked) B.copy(hands[li].last); else B.copy(B0); return [rA, rB]; } };
+          }
+          gxPeerTear(T);
+        }
         return;
       }
       // a test dummy
