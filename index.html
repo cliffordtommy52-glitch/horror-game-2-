@@ -6323,6 +6323,8 @@
     LY.play  = { x: LY.left.x + 44, y: LY.left.y + 562, w: LY.left.w - 88, h: 122 };
     LY.glow  = { x: LY.play.x - 44, y: LY.play.y - 44, w: LY.play.w + 88, h: LY.play.h + 88 }; // hover highlight overlay
     const LOBBY_UPDATES = [
+      { tag: 'FIX', date: '04/12/26', title: 'SOLID HALVES, PULL TO RIP, NECK STUMPS, BIGGER SHAPE',
+        text: "No more red survivor.glb error at startup: the proboscis monkey is the survivor and the old file isn't fetched. Cutting or ripping a dummy in half leaves two solid halves on the floor, the top with its arms and head, the bottom with its legs, spine, ribs and gut showing at the waist, with no burst of chunks. Grip locks onto an arm, the head or the torso: pull your hand away and the arm comes out of its shoulder (the head off its neck) on stretching red tendons until it snaps off into your hand; both hands on the torso tear it in two once they're well apart. Torn-off heads have a small rounded neck stump, and the spine hanging out of them has curved white ribs growing from it. The monkey's blinking lids are his tan skin colour (no more black circles). THE SHAPE is 12% bigger and his thumb folds into his palm." },
       { tag: 'UPDATE', date: '04/12/26', title: 'STRING-CHEESE FLESH',
         text: "When you tear a part off with both hands, more strands now stretch across the gap, and a third of them are white tissue among the glossy red muscle and tendon. On other players too: as you pull, the flesh stretches out of their arm, head or middle into your hand, then snaps and whips back." },
       { tag: 'FIX', date: '04/12/26', title: 'PLAYTEST FIXES: MONKEY DUMMIES, MONSTERS ON THEIR FEET, BUCKSHOT',
@@ -19160,7 +19162,11 @@
       const onGlbError = (err) => {
         glbError(`GLB LOAD ERROR: ${errText(err)}\nURL: ${new URL('./survivor.glb', window.location.href).href}\n(fetched as ${resolved})`, err);
       };
-      gltfLoader.load(url, onGlb, onGlbProgress, onGlbError);               // the model file next to index.html (nothing built in)
+      // (r139) the old survivor.glb is no longer on the site: the proboscis monkey (New_survivor_model2_oHqUcR.glb) is the
+      // survivor now, so it isn't fetched at all (no 404, no red banner). Set R139_LOAD_OLD_SURVIVOR = true to bring it back.
+      const R139_LOAD_OLD_SURVIVOR = false;
+      if (R139_LOAD_OLD_SURVIVOR) gltfLoader.load(url, onGlb, onGlbProgress, onGlbError);   // the model file next to index.html (nothing built in)
+      else console.info('[SurvivorGLB] old survivor.glb skipped (r139): the new monkey survivor is used');
     }
     // ---------- tracked arms on the static model ----------
     // survivor.glb is one unrigged mesh, so its frozen arms are cut off at the shoulders and replaced by two arms that
@@ -29525,7 +29531,8 @@
     //    the POV monitor and the desktop view), so looking down never puts the mask in your face.
     //  - Camp, the graveyard and the mine keep monster.glb.
     // =====================================================================
-    const SHAPE_GLB_URL = './shape.glb';
+    const SHAPE_GLB_URL = './Shapefix2_JA9OIV.glb';                  // (r140: the new Shape model)
+    const SHAPE_GLB_FALLBACK_URL = './shape.glb';                   // (r140: used if the new one is missing or won't set up)
     const SHAPE_EYE_MODEL = new THREE.Vector3(-0.046, 0.33, 0.0);       // (measured: just behind the mask's eye holes)
     const SHAPE_FIST_MODEL = { L: new THREE.Vector3(0.812, -0.357, 0.266), R: new THREE.Vector3(-0.826, -0.377, 0.266) };   // (measured: fist centres)
     const SHAPE_SHOULDER_MAX = 55 * Math.PI / 180, SHAPE_ELBOW_MAX = 1.7, SHAPE_ROLL_MAX = 0.9, SHAPE_HEAD_MAX = 0.9, SHAPE_MIDLINE = 0.05;   // (r98: tighter: the sleeves bend, never spike; r118: the shoulder within +-55 degrees of rest)
@@ -29548,17 +29555,31 @@
       if (kind === 'bad') { try { showToast('SHAPE GLB FAILED', text.replace('SHAPE GLB FAILED: ', '').slice(0, 90)); } catch (e) { } }
     }
     // ---------- loading ----------
-    function shapeLoad() {
-      const url = SHAPE_GLB_URL + '?v=' + Date.now();
+    function shapeLoad(fileUrl) {
+      // (r140) the new Shape model first; if it's missing or won't set up, the old ./shape.glb, as before
+      const file = fileUrl || SHAPE_GLB_URL, canFallBack = file !== SHAPE_GLB_FALLBACK_URL;
+      const url = file + '?v=' + Date.now();
       let resolved = url; try { resolved = new URL(url, location.href).href; } catch (e) { }
       shapeStatus('SHAPE GLB: LOADING ' + resolved, 'wait');
+      const fallBack = (why) => {
+        if (!canFallBack) return false;
+        console.warn('[ShapeGLB] ' + file + ' not used (' + why + '): falling back to ' + SHAPE_GLB_FALLBACK_URL);
+        try { shape140Reset(); } catch (e) { }
+        shapeLoad(SHAPE_GLB_FALLBACK_URL);
+        return true;
+      };
       new GLTFLoader().load(url, (gltf) => {
-        try { shapePrepare(gltf); shapeStatus('SHAPE GLB: LOADED (THE SHAPE hunts Hallowcreek)', 'ok'); }
-        catch (e) { SHAPE.failed = true; console.error('[ShapeGLB] could not set up shape.glb', e); shapeStatus('SHAPE GLB FAILED: ' + ((e && e.message) || e) + '  (' + resolved + ')', 'bad'); }
+        try { shapePrepare(gltf); shapeStatus('SHAPE GLB: LOADED ' + file.replace('./', '') + ' (THE SHAPE hunts Hallowcreek)', 'ok'); }
+        catch (e) {
+          console.error('[ShapeGLB] could not set up ' + file, e);
+          if (fallBack((e && e.message) || String(e))) return;
+          SHAPE.failed = true; shapeStatus('SHAPE GLB FAILED: ' + ((e && e.message) || e) + '  (' + resolved + ')', 'bad');
+        }
       }, undefined, (err) => {
-        SHAPE.failed = true;
         const msg = (err && (err.message || (err.target && err.target.status ? 'HTTP ' + err.target.status : ''))) || String(err);
-        console.warn('[ShapeGLB] shape.glb not loaded:', msg, resolved);
+        console.warn('[ShapeGLB] ' + file + ' not loaded:', msg, resolved);
+        if (fallBack(msg)) return;
+        SHAPE.failed = true;
         shapeStatus('SHAPE GLB FAILED: ' + msg + '  (' + resolved + ')', 'bad');
       });
     }
@@ -36776,14 +36797,14 @@
             fingers: { L: [['bone008', 'bone009'], ['bone010', 'bone011'], ['bone006', 'bone007']],
                        R: [['bone017', 'bone018'], ['bone019', 'bone020'], ['bone015', 'bone016']] } },
     };
-    const NSV_LID_COLOR = 0xf98b3b, NSV_STRETCH = 1.7;
+    const NSV_LID_COLOR = 0xfd8a39, NSV_STRETCH = 1.7;   // (r139: sampled from the skin right round his eyes)
     const NSV_BLINK = { close: 0.06, hold: 0.12, open: 0.09, min: 3, max: 5, double: 0.2 };
     const NSV_CHAIN_K = { finger: [0.25, 1.25, 1.05], thumb: [0.35, 0.7, 0.6] };
     const NSV = { src: null, ready: false, failed: false, url: '', B: null, hm: null, headGeo: null, headInv: null, scale: 0.066, all: new Set(), mat: null, mouthCols: null, P: null, footY: 0 };
     const nsvNorm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const _nsV = Array.from({ length: 16 }, () => new THREE.Vector3()), _nsQ = Array.from({ length: 10 }, () => new THREE.Quaternion()),
           _nsM = Array.from({ length: 12 }, () => new THREE.Matrix4()), _nsE = new THREE.Euler(0, 0, 0, 'YXZ'), _nsUp = new THREE.Vector3(0, 1, 0),
-          _nsEyeW = new THREE.Vector3(), _nsHeadQ = new THREE.Quaternion(), _nsS = new THREE.Vector3();
+          _nsEyeW = new THREE.Vector3(), _nsHeadQ = new THREE.Quaternion(), _nsS = new THREE.Vector3(), _nsPull = new THREE.Vector3();
     // ---------- the face's depth (model units), measured on the head mesh: the front-most point of each 2.5 cm cell ----------
     function nsvHeightMap(geo, fz, G) {
       const P = geo.attributes.position, x0 = G.x0, y0 = G.y0, cs = 0.025, nx = G.nx, ny = G.ny;
@@ -36953,6 +36974,7 @@
       const g = new THREE.BufferGeometry(), idx = [];
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nc * nr * 3), 3).setUsage(THREE.DynamicDrawUsage));
       if (colors) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nc * nr * 3), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nc * nr * 3), 3).setUsage(THREE.DynamicDrawUsage));   // (r139: lit, not black)
       for (let j = 0; j < nr - 1; j++) for (let i = 0; i < nc - 1; i++) { const a = j * nc + i, b = a + 1, c = a + nc, d = c + 1; idx.push(a, c, b, b, c, d); }
       g.setIndex(idx); g.userData.nc = nc; g.userData.nr = nr;
       return g;
@@ -36988,7 +37010,7 @@
         for (let j = 0; j < 6; j++) { t.copy(a).lerp(b, Math.pow(j / 5, 1.4)); for (let i = 0; i < 13; i++) C.setXYZ(j * 13 + i, t.r, t.g, t.b); }
       }
       const eyes = NSV.P.eyes.map(() => ({ up: add(nsvGrid(11, 5), NSV.mat.lid), lo: add(nsvGrid(11, 4), NSV.mat.lid), line: add(nsvGrid(11, 2), NSV.mat.line) }));
-      const O = { local, kind: kind || (local ? 'me' : 'peer'), root, sc, bones, head, meshes, body, headMats, eye, mouth, eyes, open: -1, shut: -1, bt: -1, next: performance.now() / 1000 + 1 + Math.random() * 3, dbl: false,
+      const O = { local, kind: kind || (local ? 'me' : 'peer'), root, sc, bones, head, headPos0: head.position.clone(), meshes, body, headMats, eye, mouth, eyes, open: -1, shut: -1, bt: -1, next: performance.now() / 1000 + 1 + Math.random() * 3, dbl: false,
                   seen: performance.now(), inst: null, ro: 0, side: null, sev: {} };
       NSV.all.add(O);
       return O;
@@ -37016,7 +37038,13 @@
           P.setXYZ(j * 13 + i, c.x, y, d * fz);
         }
       });
-      P.needsUpdate = true;
+      P.needsUpdate = true; O.mouth.geometry.computeVertexNormals(); nsvFaceOut(O.mouth.geometry);
+    }
+    // (r139) the overlays' normals face out of the face (the way the model looks), so they're lit like the skin
+    function nsvFaceOut(g) {
+      const N = g.attributes.normal, fz = NSV.P.fz;
+      for (let i = 0; i < N.count; i++) if (N.getZ(i) * fz < 0) N.setXYZ(i, -N.getX(i), -N.getY(i), -N.getZ(i));
+      N.needsUpdate = true;
     }
     function nsvLids(O, shut) {
       if (Math.abs(shut - O.shut) < 0.004) return;
@@ -37037,6 +37065,7 @@
           PN.setXYZ(i, x, yl + w, zl); PN.setXYZ(11 + i, x, yl - w, zl);
         }
         PU.needsUpdate = PL.needsUpdate = PN.needsUpdate = true;
+        for (const m of [E.up, E.lo, E.line]) { m.geometry.computeVertexNormals(); nsvFaceOut(m.geometry); }
       });
     }
     function nsvBlink(O) {
@@ -37085,6 +37114,7 @@
       const rootW = root.matrixWorld, rootQ = root.getWorldQuaternion(_nsQ[8]), s = root.getWorldScale(_nsS).x;
       const Mu = _nsM[0].multiplyMatrices(rootW, b.Mu), Mf = _nsM[1].multiplyMatrices(rootW, b.Mf), Mh = _nsM[2].multiplyMatrices(rootW, b.Mh);
       const Sh = _nsV[0].copy(b.pu).applyMatrix4(rootW), E0 = _nsV[1].copy(b.pf).applyMatrix4(rootW), H0 = _nsV[2].copy(b.ph).applyMatrix4(rootW);
+      const pullOff = O.pullOff && O.pullOff[S], ShN = pullOff ? _nsPull.copy(Sh).add(pullOff) : Sh;   // (r139: drawn out of the socket)
       let la = b.la * s, lb = b.lb * s;
       // where the hand goes, and how it's turned
       const W = _nsV[3], fW = _nsV[4], bW = _nsV[5];
@@ -37097,7 +37127,7 @@
         fW.copy(fwd).multiplyScalar(0.5).addScaledVector(_nsUp, -1); bW.copy(out);
       }
       // two-bone IK, the elbow bowed down / out / back (the survivor's pole); past full reach both bones stretch
-      const d0 = _nsV[8].subVectors(W, Sh); let d = Math.max(1e-5, d0.length());
+      const d0 = _nsV[8].subVectors(W, ShN); let d = Math.max(1e-5, d0.length());
       const k = THREE.MathUtils.clamp(d / (la + lb - 1e-5), 1, NSV_STRETCH);
       la *= k; lb *= k;
       d = THREE.MathUtils.clamp(d, Math.abs(la - lb) * 1.02 + 1e-5, (la + lb) * 0.999);
@@ -37107,11 +37137,11 @@
       const pole = _nsV[9].set(px * cy + pz * sy, -1, -px * sy + pz * cy);
       pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.set(0, -1, 0).addScaledVector(dir, -dir.y);
       pole.normalize();
-      const E = _nsV[10].copy(Sh).addScaledVector(dir, x).addScaledVector(pole, h);
-      const Wd = _nsV[11].copy(Sh).addScaledVector(dir, d);
+      const E = _nsV[10].copy(ShN).addScaledVector(dir, x).addScaledVector(pole, h);
+      const Wd = _nsV[11].copy(ShN).addScaledVector(dir, d);
       // upper arm, forearm, hand
-      const au = _nsV[6].subVectors(E0, Sh).normalize(), qU = _nsQ[0].setFromUnitVectors(au, _nsV[7].subVectors(E, Sh).normalize());
-      const Uw = nsvLimb(_nsM[3], Sh, qU, au, k, Sh, Mu);
+      const au = _nsV[6].subVectors(E0, Sh).normalize(), qU = _nsQ[0].setFromUnitVectors(au, _nsV[7].subVectors(E, ShN).normalize());
+      const Uw = nsvLimb(_nsM[3], ShN, qU, au, k, Sh, Mu);
       const af = _nsV[6].subVectors(H0, E0).normalize(), qF = _nsQ[1].setFromUnitVectors(af, _nsV[7].subVectors(Wd, E).normalize());
       const Fw = nsvLimb(_nsM[4], E, qF, af, k, E0, Mf);
       const qM = nsvBasis(_nsQ[2], _nsV[6].copy(b.fm).applyQuaternion(rootQ), _nsV[7].copy(b.bm).applyQuaternion(rootQ));
@@ -37154,6 +37184,7 @@
         const turn = _nsQ[5].setFromEuler(_nsE).premultiply(qy).multiply(_nsQ[6].copy(qy).invert());   // world turn = body * rel * body^-1
         hb.quaternion.copy(rq).multiply(B.parentQ).invert().multiply(turn).multiply(_nsQ[7].copy(rq).multiply(B.headQ));
       } else hb.quaternion.copy(B.headLocalQ);
+      if (O.headPos0) hb.position.copy(O.headPos0);                     // (r139: back on its neck, unless it's being pulled)
       hb.scale.setScalar((O.sev && O.sev.H) || (inst && inst.bones && inst.bones.head && inst.bones.head.scale.x < 0.01) ? 0.001 : 1);   // (a cut-off head)
     }
     function nsvPose(O, inst, eyeW, headQW, yaw, open) {
@@ -38729,6 +38760,676 @@
       };
     }
     window.__r137 = { R137, MK, stand: r137Stand };
+    // =====================================================================
+    //  r139 — playtest fixes (04/12/26)
+    //  1. (in the survivor.glb loader above) the old survivor.glb isn't fetched: no 404, no red banner.
+    //  2. A monkey dummy cut / torn in half: two solid halves (the upper one with its arms and head, the lower one
+    //     with the legs), each baked into its own mesh, that fall and lie on the floor with the spine, ribs and gut
+    //     showing at the waist. No chunk burst, nothing disappears.
+    //  3. Grip on a monkey dummy's arm, head or torso locks on. Nothing comes off until you pull your hand away past
+    //     R139_PULL: the arm is drawn out of its shoulder (the head off its neck) with red tendons stretching across
+    //     the gap, then it snaps and stays in your hand. Both hands on the torso: it holds until they're
+    //     R139_TORSO_START apart, then the halves tear apart in your hands on stretching strands.
+    //  4. A torn-off head: a small, rounded, bloody neck stump in place of the big flat disc, and curved white rib
+    //     bones growing out of the sides of the hanging spine (in place of the loose rings).
+    //  5. (in the new-survivor module) the blinking lids: lit with proper normals, the tan of his face.
+    //  6. THE SHAPE: 12% bigger (standing on the floor), and his thumb folds into his palm (and rests half curled).
+    // =====================================================================
+    const R139 = { noChunks: 0, locks: [null, null], gripPrev: [false, false], warned: {} };
+    const R139_PULL = 0.28, R139_TORSO_START = 0.12, R139_SHAPE_SCALE = 1.12, R139_THUMB_REST = 0.35;
+    const R139_STUMP = 0.6;                                                // (the neck wound: 60% of the old size)
+    const _r139V = Array.from({ length: 16 }, () => new THREE.Vector3()), _r139Q = new THREE.Quaternion(), _r139M = new THREE.Matrix4(), _r139E = new THREE.Euler();
+    function r139Warn(k, e) { if (!R139.warned[k]) { R139.warned[k] = true; console.warn('[r139] ' + k, e); } }
+    // the meat bursts stay out of the monkey dummies' splits and tears
+    {
+      const baseMC139 = meatChunks;
+      meatChunks = function (p, n) { if (R139.noChunks > 0) return; return baseMC139(p, n); };
+    }
+    // ---------- 2. the halves: baked solid, the upper with its arms, the lower with the legs ----------
+    function r139BakeHalves(O, plane) {
+      const forced = new Set();                                             // (arms and head always go with the top)
+      for (const S of ['L', 'R']) { const b = NSV.B[S]; if (b && O.bones[b.nu]) O.bones[b.nu].traverse((o) => { if (o.isBone) forced.add(o); }); }
+      if (O.head) O.head.traverse((o) => { if (o.isBone) forced.add(o); });
+      const side = [{ parts: [], c: new THREE.Vector3(), n: 0 }, { parts: [], c: new THREE.Vector3(), n: 0 }];
+      const v = new THREE.Vector3(), N = plane.normal, k0 = plane.constant;
+      O.root.updateMatrixWorld(true);
+      for (const m of O.meshes) {
+        if (!m.visible) continue;
+        const g = m.geometry, n = g.attributes.position.count, I0 = g.index, UV = g.attributes.uv, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+        m.updateMatrixWorld(true);
+        const W = new Float32Array(n * 3), top = new Uint8Array(n);
+        const inTop = m.skeleton.bones.map((b) => forced.has(b));
+        for (let i = 0; i < n; i++) {
+          m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld);
+          W[i * 3] = v.x; W[i * 3 + 1] = v.y; W[i * 3 + 2] = v.z;
+          if (SI && SW) { let w = 0; for (let c = 0; c < 4; c++) if (inTop[SI.getComponent(i, c)]) w += SW.getComponent(i, c); top[i] = w >= 0.5 ? 1 : 0; }
+        }
+        const T = I0 ? I0.count / 3 : n / 3, lists = [[], []];
+        for (let t = 0; t < T; t++) {
+          const a = I0 ? I0.getX(t * 3) : t * 3, b = I0 ? I0.getX(t * 3 + 1) : t * 3 + 1, c = I0 ? I0.getX(t * 3 + 2) : t * 3 + 2;
+          let s;
+          if (top[a] + top[b] + top[c] >= 2) s = 0;
+          else {
+            const cx = (W[a * 3] + W[b * 3] + W[c * 3]) / 3, cy = (W[a * 3 + 1] + W[b * 3 + 1] + W[c * 3 + 1]) / 3, cz = (W[a * 3 + 2] + W[b * 3 + 2] + W[c * 3 + 2]) / 3;
+            s = N.x * cx + N.y * cy + N.z * cz + k0 >= 0 ? 0 : 1;
+          }
+          lists[s].push(a, b, c);
+        }
+        for (let s = 0; s < 2; s++) {
+          if (!lists[s].length) continue;
+          const map = new Map(), pos = [], uv = [], idx = [];
+          for (const i of lists[s]) {
+            if (!map.has(i)) {
+              map.set(i, pos.length / 3);
+              pos.push(W[i * 3], W[i * 3 + 1], W[i * 3 + 2]); side[s].c.x += W[i * 3]; side[s].c.y += W[i * 3 + 1]; side[s].c.z += W[i * 3 + 2]; side[s].n++;
+              if (UV) uv.push(UV.getX(i), UV.getY(i));
+            }
+            idx.push(map.get(i));
+          }
+          side[s].parts.push({ pos, uv, idx, mat: Array.isArray(m.material) ? m.material[0] : m.material });
+        }
+      }
+      for (const S of side) if (S.n) S.c.multiplyScalar(1 / S.n);
+      return side;
+    }
+    // the group of baked meshes for one side, in the holder's space (inv: world -> holder)
+    function r139HalfMeshes(S, holder, inv) {
+      const feet = [], p3 = new THREE.Vector3();
+      for (const M of S.parts) {
+        const p = new Float32Array(M.pos.length);
+        for (let k = 0; k < M.pos.length; k += 3) {
+          p3.set(M.pos[k], M.pos[k + 1], M.pos[k + 2]).applyMatrix4(inv); p[k] = p3.x; p[k + 1] = p3.y; p[k + 2] = p3.z;
+          if ((k / 3) % 37 === 0) feet.push(p3.clone());
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+        if (M.uv.length) geo.setAttribute('uv', new THREE.Float32BufferAttribute(M.uv, 2));
+        geo.setIndex(M.idx); geo.computeVertexNormals(); geo.computeBoundingSphere();
+        const mesh = new THREE.Mesh(geo, M.mat); mesh.castShadow = false; mesh.frustumCulled = false; mesh.userData.kcSkip = true; mesh.userData.r139 = true;
+        holder.add(mesh);
+      }
+      return feet;
+    }
+    mkSplit = function (d, p, n) {
+      const O = d.mk; if (!O || d.mkSplit) return null;
+      O.root.updateMatrixWorld(true);
+      const s = O.root.getWorldScale(_r139V[0]).x;
+      const rootQ = O.root.getWorldQuaternion(new THREE.Quaternion());
+      // the cut: across the waist (where the blow / your hands were, kept between the hips and the chest), tipped a little
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(rootQ).normalize();
+      const lp = O.root.worldToLocal((p || O.root.getWorldPosition(new THREE.Vector3())).clone());
+      const span = NSV.P.eye.y - NSV.footY;
+      const wy = THREE.MathUtils.clamp(lp.y, NSV.footY + span * 0.3, NSV.footY + span * 0.5);
+      const at = O.root.localToWorld(new THREE.Vector3(0, wy, 0));
+      const nn = (n && n.lengthSq() > 1e-8 ? n.clone().normalize() : up.clone());
+      const tilt = nn.clone().addScaledVector(up, -nn.dot(up));
+      const Nup = up.clone().addScaledVector(tilt, 0.25).normalize();
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(Nup, at);
+      let sides;
+      try { sides = r139BakeHalves(O, plane); } catch (e) { r139Warn('bake halves', e); return null; }
+      if (!sides[0].n || !sides[1].n) return null;
+      // (for a two-handed tear the first half is the one towards hand 1, as before)
+      const firstUpper = !n || nn.dot(Nup) >= 0;
+      const order = firstUpper ? [0, 1] : [1, 0];
+      const out = [];
+      const fd = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+      for (const si of order) {
+        const S = sides[si], upper = si === 0, sN = Nup.clone().multiplyScalar(upper ? 1 : -1);
+        const holder = new THREE.Group(); holder.position.copy(S.c); holder.quaternion.copy(rootQ); scene.add(holder); holder.updateMatrixWorld(true);
+        const inv = new THREE.Matrix4().copy(holder.matrixWorld).invert();
+        const feet = r139HalfMeshes(S, holder, inv);
+        // its cut face, dressed (spine, ribs, gut) — the middle of the body where the plane crosses it
+        const cW = plane.projectPoint(O.root.localToWorld(new THREE.Vector3(0, wy, 0)), new THREE.Vector3());
+        const c = cW.clone().applyMatrix4(inv);
+        const outN = sN.clone().negate().transformDirection(inv).normalize();
+        const R = 1.25 * s;
+        let dress = null;
+        try { dress = gxDressCut(holder, c, outN, new THREE.Vector3(0, 0, NSV.P.fz), R, upper, 1); } catch (e) { r139Warn('dress cut', e); }
+        feet.push(c.clone());
+        // the shoulder / neck wounds it already had come with it
+        const caps = [];
+        if (upper && d.sev) for (const part of Object.keys(d.sev)) {
+          const old = d.sev[part] && d.sev[part].cap; if (!old) continue;
+          try {
+            old.updateWorldMatrix(true, false);
+            const cap = dmxCap(part === 'H');
+            old.matrixWorld.decompose(cap.position, cap.quaternion, cap.scale);
+            holder.attach(cap); cap.userData.gxNoSpurt = true; cap.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.layers.set(0); } });
+            caps.push(cap);
+          } catch (e) { r139Warn('half caps', e); }
+        }
+        // it drops: the top half topples over, the bottom slumps off its stand
+        const axis = new THREE.Vector3().crossVectors(up, fd).normalize();
+        const v = new THREE.Vector3((Math.random() - 0.5) * 0.4, upper ? 0.5 : 0.15, (Math.random() - 0.5) * 0.4).addScaledVector(fd, upper ? 0.7 : -0.25);
+        const w = axis.multiplyScalar(upper ? 3.2 : -2.2).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 0.8));
+        const local = new THREE.Plane().copy(plane).applyMatrix4(inv);
+        const h = { kind: 'mk', r139: true, d, O: null, holder, plane: plane.clone(), local, mats: [], feet, v, w, rest: false, held: -1, t: 0, map: currentMap, victim: 'dummy' + d.k,
+                    gx: { d: dress, c, out: outN, R, jet: GX_HALF_JET_T, next: 0 }, pooled: false, n: sN, caps, upper };
+        MK.halves.push(h); out.push(h);
+      }
+      d.mkSplit = performance.now(); d.state = 'gxsplit'; O.root.visible = false;
+      try {
+        gvSpray(at, Nup, 70, 1.4); gvFloorHit(at, Nup, 1.1); bloodPool(at.x, at.z, 'dummy' + d.k, 0.55);
+        for (let k = 0; k < 18; k++) bloodDrop(at.x, at.y, at.z, (Math.random() - 0.5) * 1.6, 0.4 + Math.random() * 1.4, (Math.random() - 0.5) * 1.6, 0.007 + Math.random() * 0.01);
+      } catch (e) { }
+      try { camera.getWorldPosition(_r139V[6]); kcAudio.crunch(_r139V[6].distanceTo(at), 1.6); gameAudio.squelch(_r139V[6].distanceTo(at), 1.8); } catch (e) { }
+      try { gxStain(0.2); } catch (e) { }
+      try { showToast(`${d.name}: IN HALF`, 'Both halves stay; it grows back in a few seconds'); } catch (e) { }
+      while (MK.halves.length > 8) mkFreeHalf(MK.halves.find((h) => h.held < 0 && !gorePick.some((P) => P && P.half === h)) || MK.halves[0]);
+      return out;
+    };
+    {
+      const baseFree139 = mkFreeHalf;
+      mkFreeHalf = function (h) {
+        baseFree139(h);
+        if (!h || !h.r139) return;
+        h.holder.traverse((o) => { if (o.isMesh && o.userData.r139) o.geometry.dispose(); });
+        for (const c of h.caps || []) { try { dmxFreeCap(c); } catch (e) { } }
+      };
+      // a tear with both hands: no meat burst for the monkeys either
+      const baseTear139 = gxDummyTear;
+      gxDummyTear = function (T) {
+        if (!(T && T.d && T.d.mk)) return baseTear139(T);
+        R139.noChunks++;
+        try { return baseTear139(T); } finally { R139.noChunks--; }
+      };
+      const baseTwo139 = updateTwoHand;
+      updateTwoHand = function (dt) {
+        const mk = (GX.th && GX.th.kind === 'dummy' && GX.th.d && GX.th.d.mk) || (GX.after && GX.after.T && GX.after.T.d && GX.after.T.d.mk);
+        if (!mk) return baseTwo139(dt);
+        R139.noChunks++;
+        try { return baseTwo139(dt); } finally { R139.noChunks--; }
+      };
+      // both hands on a monkey: only its torso goes to the two-handed tear, and only once your hands are well apart;
+      // an arm or the head is pulled off by the hand on it (below)
+      const baseStart139 = gxDummyStart;
+      gxDummyStart = function (i0, i1) {
+        const S = baseStart139(i0, i1);
+        if (S && S.d && S.d.mk) {
+          if (S.part !== 'T') return null;
+          S.s0 += R139_TORSO_START - GX_TEAR_START;                         // (it tears at R139_TORSO_START, not 5 cm)
+          for (let i = 0; i < 2; i++) if (R139.locks[i] && R139.locks[i].d === S.d) r139Release(i, false);
+        }
+        return S;
+      };
+    }
+    // ---------- 3. lock on, pull, the tendons stretch, then it snaps ----------
+    function r139Socket(lk, out) { return out.copy(lk.sockL).applyMatrix4(lk.d.mk.root.matrixWorld); }
+    function r139PartEnd(lk, out) {                                          // the end that comes away (top of the arm / the head)
+      const O = lk.d.mk;
+      if (lk.part === 'H') return O.head.getWorldPosition(out);
+      return O.bones[NSV.B[lk.part].nu].getWorldPosition(out);
+    }
+    function r139Release(i, whip) {
+      const lk = R139.locks[i]; R139.locks[i] = null;
+      if (!lk) return;
+      if (lk.bridge) {
+        if (whip && lk.pulled > 0.05) {
+          const A0 = r139Socket(lk, new THREE.Vector3()), B0 = r139PartEnd(lk, new THREE.Vector3());
+          lk.bridge.snapT = 0; if (GX.after) gxTubeFree(GX.after.bridge.m);
+          GX.after = { bridge: lk.bridge, get: (A, B) => { A.copy(A0); B.copy(B0); return [lk.rA, lk.rB]; } };
+        } else gxTubeFree(lk.bridge.m);
+      }
+    }
+    function r139HandFree(i) {
+      if (gorePick[i] || (PCK.held && PCK.held[i])) return false;
+      if (typeof handHoldsSomething === 'function' && handHoldsSomething(i)) return false;
+      if (DEV2.sg && DEV2.sg.held === i) return false;
+      if (playerRole === 'monster' && i === rightHandIndex() && (typeof MCH === 'undefined' || MCH.state === 'hand')) return false;
+      return true;
+    }
+    function updateR139Pulls(dt) {
+      const vr = renderer.xr.isPresenting;
+      for (let i = 0; i < 2; i++) {
+        const c = controllers[i], hd = hands[i], grip = !!(vr && c && btn(c, 1)), edge = grip && !R139.gripPrev[i];
+        R139.gripPrev[i] = grip;
+        let lk = R139.locks[i];
+        if (lk) {
+          const d = lk.d;
+          const bad = !grip || !hd || !hd.tracked || !DEVR.inRoom || !d.mk || d.state !== 'up' || d.mkSplit || (lk.part !== 'T' && d.sev && d.sev[lk.part]) || (GX.th && GX.th.d === d);
+          if (bad) { r139Release(i, true); continue; }
+          if (lk.part === 'T') { if (Math.random() < dt * 4) pulse(c, 0.12, 16); continue; }   // (holding it; both hands apart tears it)
+          const A = r139Socket(lk, _r139V[1]);
+          lk.pulled = Math.max(0, hd.last.distanceTo(A) - lk.d0);
+          lk.dir.subVectors(hd.last, A); if (lk.dir.lengthSq() < 1e-8) lk.dir.set(0, 1, 0); lk.dir.normalize();
+          const u = Math.min(1, lk.pulled / R139_PULL);
+          pulse(c, Math.min(1, 0.12 + u * 0.88), 24);
+          if (lk.pulled > 0.025) {
+            if (!lk.bridge) lk.bridge = gxBridge(lk.part === 'H' ? 18 : 16);
+            const B = r139PartEnd(lk, _r139V[2]);
+            try { gxBridgeUpdate(lk.bridge, A, lk.rA, B, lk.rB, Math.min(0.95, u), dt); } catch (e) { r139Warn('tendons', e); }
+          }
+          if (u >= 1) {
+            // snap: off it comes, into your hand
+            const A0 = A.clone(), B0 = r139PartEnd(lk, new THREE.Vector3());
+            const n0 = DSV.pieces.length;
+            let ok = false;
+            R139.noChunks++;
+            try { ok = mkSever(d, lk.part, hd.last.clone(), lk.dir.clone()); } catch (e) { r139Warn('sever', e); }
+            R139.noChunks--;
+            R139.locks[i] = null;
+            if (d.mk && d.mk.pullOff) d.mk.pullOff[lk.part] = null;
+            const P = ok && DSV.pieces.length > n0 ? DSV.pieces[DSV.pieces.length - 1] : null;
+            if (P && P.d === d) {
+              hd.follower.updateMatrixWorld(true); P.g.updateMatrixWorld(true);
+              PCK.held[i] = { P, off: hd.follower.matrixWorld.clone().invert().multiply(P.g.matrixWorld) };
+              P.rest = true; P.v.set(0, 0, 0); P.w.set(0, 0, 0); P.t = 0;
+            }
+            if (lk.bridge) {
+              lk.bridge.snapT = 0; if (GX.after) gxTubeFree(GX.after.bridge.m);
+              const part = lk.part;
+              GX.after = { bridge: lk.bridge, get: (A2, B2) => {
+                const S = d.sev && d.sev[part];
+                if (S && S.cap && S.cap.parent) S.cap.getWorldPosition(A2); else A2.copy(A0);
+                if (P && P.g.userData.cut) B2.copy(P.g.userData.cut).applyMatrix4(P.g.matrixWorld); else B2.copy(B0);
+                return [lk.rA, lk.rB];
+              } };
+            }
+            R139.noChunks++;
+            try { gxBridgeSnapFx(A0, B0); } catch (e) { }
+            R139.noChunks--;
+            d.lastHit = performance.now();
+            pulse(c, 1, 200);
+            handBlood[i] = Math.min(1, handBlood[i] + 0.4);
+          }
+          continue;
+        }
+        // a new grip: on the closest monkey dummy's arm, head or torso
+        if (!edge || !hd || !hd.tracked || !DEVR.inRoom || !r139HandFree(i)) continue;
+        if (GX.th) continue;
+        let best = null, bd = 1e9;
+        for (const d of DMY.list) {
+          if (!d.mk || d.state !== 'up' || d.mkSplit) continue;
+          let part = null;
+          try { part = gxDummyPart(d, hd.last); } catch (e) { }
+          if (!part) continue;
+          const dd = d.yawG ? d.yawG.getWorldPosition(_r139V[3]).distanceTo(hd.last) : 0;
+          if (dd < bd) { bd = dd; best = { d, part }; }
+        }
+        if (!best) continue;
+        const O = best.d.mk; O.root.updateMatrixWorld(true);
+        const s = O.root.getWorldScale(_r139V[4]).x;
+        const sock = best.part === 'T' ? hd.last.clone() : best.part === 'H' ? O.head.getWorldPosition(new THREE.Vector3()) : O.bones[NSV.B[best.part].nu].getWorldPosition(new THREE.Vector3());
+        R139.locks[i] = { d: best.d, part: best.part, sockL: O.root.worldToLocal(sock.clone()), d0: hd.last.distanceTo(sock), pulled: 0, dir: new THREE.Vector3(0, 1, 0), bridge: null,
+                          rA: best.part === 'H' ? 0.45 * s : 0.36 * s, rB: best.part === 'H' ? 0.4 * s : 0.3 * s, i };
+        best.d.lastHit = performance.now();
+        pulse(c, 0.5, 50); try { gameAudio.squelch(0, 0.4); } catch (e) { }
+      }
+    }
+    // the dummy's pose: the arm you've got reaches for your hand and comes out of its shoulder; the head comes off its neck
+    {
+      const basePose139 = mkPose;
+      mkPose = function (d, dt) {
+        const O = d.mk;
+        if (O) { O.pullOff = O.pullOff || { L: null, R: null }; O.pullOff.L = O.pullOff.R = null; }
+        const mine = [];
+        for (let i = 0; i < 2; i++) { const lk = R139.locks[i]; if (lk && lk.d === d && lk.part !== 'T') mine.push(lk); }
+        for (const lk of mine) if (lk.part !== 'H' && lk.pulled > 0) O.pullOff[lk.part] = (lk.off || (lk.off = new THREE.Vector3())).copy(lk.dir).multiplyScalar(Math.min(lk.pulled, R139_PULL) * 0.45);
+        basePose139(d, dt);
+        if (!O || d.mkSplit || !mine.length) return;
+        try {
+          O.root.getWorldQuaternion(_r139Q); _r139E.setFromQuaternion(_r139Q, 'YXZ');
+          const yaw = _r139E.y + (NSV.P.fz > 0 ? -Math.PI : 0);
+          const I = d.mkInst;
+          for (const lk of mine) {
+            const hd = hands[lk.i]; if (!hd || !hd.tracked) continue;
+            if (lk.part === 'H') {
+              if (!(lk.pulled > 0)) continue;
+              const p = O.head.getWorldPosition(_r139V[5]).addScaledVector(lk.dir, Math.min(lk.pulled, R139_PULL) * 0.45);
+              O.head.parent.worldToLocal(p); O.head.position.copy(p);
+              O.root.updateMatrixWorld(true);
+            } else if (I && I.nsvArm) {
+              const A = I.nsvArm[lk.part]; A.W.copy(hd.last); hd.follower.getWorldQuaternion(A.q); A.on = true;
+              nsvArm(O, I, lk.part, yaw);
+              O.root.updateMatrixWorld(true);
+            }
+          }
+        } catch (e) { r139Warn('pull pose', e); }
+      };
+    }
+    // ---------- 4. a torn-off head: a tight, rounded neck stump ----------
+    const R139_STUMP_GEO = (() => {
+      const g = new THREE.CylinderGeometry(1.0, 1.15, 0.5, 18, 3, true), P = g.attributes.position;
+      for (let i = 0; i < P.count; i++) { const k = 0.9 + Math.random() * 0.2; P.setX(i, P.getX(i) * k); P.setZ(i, P.getZ(i) * k); }
+      g.translate(0, -0.15, 0); g.computeVertexNormals(); g.dispose = () => { };
+      return g;
+    })();
+    {
+      const baseSev139 = mkSever;
+      mkSever = function (d, part, at, dir) {
+        const n0 = DSV.pieces.length;
+        const ok = baseSev139(d, part, at, dir);
+        if (!ok || part !== 'H') return ok;
+        try {
+          const P = DSV.pieces.length > n0 ? DSV.pieces[DSV.pieces.length - 1] : null;
+          if (P && P.d === d) {
+            const g = P.g, cap = g.userData.dmxCap, R0 = g.userData.dmxR || 0.2, R = R0 * R139_STUMP;
+            const toCut = g.userData.cut.clone(); if (toCut.lengthSq() < 1e-10) toCut.set(0, 1, 0); toCut.normalize();
+            // the stump: a short ring of torn neck, its wound face domed at the end
+            const stump = new THREE.Mesh(R139_STUMP_GEO, GXM.meat); stump.userData.kcSkip = true; stump.frustumCulled = false; stump.raycast = () => { };
+            stump.position.copy(g.userData.cut); stump.quaternion.setFromUnitVectors(_nsUp, toCut); stump.scale.set(R, R, R);
+            g.add(stump);
+            if (cap) { cap.scale.set(R, R * 1.35, R); cap.position.copy(g.userData.cut).addScaledVector(toCut, R * 0.08); }
+            g.userData.dmxR = R;
+          }
+          const S = d.sev && d.sev.H;
+          if (S && S.cap) S.cap.scale.multiplyScalar(0.6);                 // (and the neck socket on the body: tighter too)
+        } catch (e) { r139Warn('neck stump', e); }
+        return ok;
+      };
+    }
+    // ---------- 4. the hanging spine: curved rib bones growing out of the vertebrae ----------
+    const R139_RIB_GEO = (() => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.17, 0, -0.06), new THREE.Vector3(0.36, -0.03, -0.07), new THREE.Vector3(0.55, -0.08, 0.04),
+        new THREE.Vector3(0.62, -0.14, 0.24), new THREE.Vector3(0.52, -0.2, 0.44), new THREE.Vector3(0.32, -0.24, 0.58),
+      ]);
+      const g = new THREE.TubeGeometry(curve, 20, 0.032, 6, false), P = g.attributes.position;
+      // thicker where it joins the spine, thinning to the broken tip
+      const tmp = new THREE.Vector3();
+      for (let i = 0; i < P.count; i++) {
+        tmp.fromBufferAttribute(P, i);
+        const ring = Math.floor(i / 7), t = ring / 20, c = curve.getPointAt(Math.min(1, t));
+        const k = 1.35 - 0.75 * t;
+        P.setXYZ(i, c.x + (tmp.x - c.x) * k, c.y + (tmp.y - c.y) * k, c.z + (tmp.z - c.z) * k);
+      }
+      g.computeVertexNormals(); g.dispose = () => { };
+      return g;
+    })();
+    gxChainFor = function () {
+      const n = 10, grp = new THREE.Group(); grp.name = 'gxSpine'; scene.add(grp);
+      const nodes = [];
+      for (let k = 0; k < n; k++) {
+        const o = new THREE.Group(); grp.add(o);
+        const s = 1 - k * 0.05;
+        const v = gxMesh(GXG.vert, GXM.bone, o); v.scale.set(0.22 * s, 0.17, 0.19 * s);
+        const disc = gxMesh(GXG.vert, GXM.fibre, o); disc.scale.set(0.2 * s, 0.05, 0.17 * s); disc.position.y = 0.11;
+        const proc = gxMesh(GXG.fibre, GXM.bone, o); proc.scale.set(0.05, 0.12, 0.2 * s); proc.position.set(0, -0.06, -0.18);
+        if (k >= 2 && k <= 6) for (const sd of [-1, 1]) {
+          // a rib: from its joint on the side of the vertebra, out, round and forward, sloping down
+          const rr = (0.8 + (k - 2) * 0.06) * (0.92 + Math.random() * 0.12);
+          const rb = gxMesh(R139_RIB_GEO, GXM.bone, o); rb.scale.set(sd * rr, rr, rr); rb.rotation.y = sd * (Math.random() - 0.5) * 0.15;
+          const joint = gxMesh(GXG.blob, GXM.bone, o); joint.scale.set(0.055, 0.05, 0.05); joint.position.set(sd * 0.17 * rr, 0, -0.06 * rr);
+          if (Math.random() < 0.55) { const meat = gxMesh(GXG.blob, GXM.meat, o); meat.scale.set(0.07, 0.045, 0.07); meat.position.set(sd * 0.5 * rr, -0.06 * rr, 0.0); }
+        }
+        nodes.push(o);
+      }
+      return { grp, nodes, p: Array.from({ length: n + 1 }, () => new THREE.Vector3()), q: Array.from({ length: n + 1 }, () => new THREE.Vector3()), init: false, cord: gxTube(1, n + 1, 6) };
+    };
+    // ---------- 6. THE SHAPE: bigger, and his thumb folds into his palm ----------
+    {
+      const baseFollow139 = shapeFollow;
+      shapeFollow = function (S, I, mode, map) {
+        const r = baseFollow139(S, I, mode, map);
+        try {
+          if (S && S.rig4 && S.root && mode === 'eyes' && S.eyeRoot) {
+            const H = S.root.scale.x;
+            if (H > 0 && !(S._r139set && Math.abs(H - S._r139set) < 1e-7)) {   // (only once the base has sized him this frame)
+              const H2 = H * R139_SHAPE_SCALE;
+              // his feet stay where they were (on the floor); he's taller, his eyes a little above yours
+              const dx = _r139V[7].set(S.eyeRoot.x, 0, S.eyeRoot.z).multiplyScalar(H2 - H).applyQuaternion(S.root.quaternion);
+              S.root.position.x -= dx.x; S.root.position.z -= dx.z;
+              S.root.scale.setScalar(H2); S._r139set = H2; S.height = H2;
+              S.root.updateMatrixWorld(true);
+              const fl = srcFist(I, 'L', _r139V[8]), fr = srcFist(I, 'R', _r139V[9]);
+              if (fl) shape4ArmIK(S, 'L', fl);
+              if (fr) shape4ArmIK(S, 'R', fr);
+              S.root.updateMatrixWorld(true);
+            }
+          }
+        } catch (e) { r139Warn('shape size', e); }
+        return r;
+      };
+      // the thumb: turned about the axis that swings its tip towards the middle of the palm
+      const basePrep139 = shapePrepare;
+      shapePrepare = function (gltf) {
+        const r = basePrep139(gltf);
+        try {
+          if (!SHAPE.rig4 || !SHAPE.curl8) return r;
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          const g = sk.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bones = sk.skeleton.bones;
+          const bp = (b) => new THREE.Vector3().setFromMatrixPosition(sk.skeleton.boneInverses[bones.indexOf(b)].clone().invert());
+          const cnt = new Float64Array(bones.length), cen = bones.map(() => new THREE.Vector3()), v = new THREE.Vector3();
+          for (let i = 0; i < P.count; i++) {
+            let best = -1, bw = -1; for (let c = 0; c < 4; c++) { const w = SW.getComponent(i, c); if (w > bw) { bw = w; best = SI.getComponent(i, c); } }
+            if (best >= 0) { cnt[best]++; cen[best].add(v.fromBufferAttribute(P, i)); }
+          }
+          cen.forEach((c, i) => { if (cnt[i]) c.multiplyScalar(1 / cnt[i]); });
+          const byName = {}; gltf.scene.traverse((o) => { if (o.isBone) byName[o.name] = o; });
+          SHAPE.r139tm = {};
+          for (const sd of ['L', 'R']) {
+            const H = byName['Hand_' + sd], X = SHAPE.curl8[sd]; if (!H || !X) continue;
+            const list = (SHAPE.fingers4 && SHAPE.fingers4[sd]) || [];
+            const th = list.filter((f) => f.role === 'thumb').map((f) => byName[f.name]).filter(Boolean);
+            const fing = list.filter((f) => f.role !== 'thumb').map((f) => byName[f.name]).filter((b) => b && b.parent === H);
+            if (!th.length || !fing.length) continue;
+            const W = bp(H), K = new THREE.Vector3(); fing.forEach((b) => K.add(bp(b))); K.multiplyScalar(1 / fing.length);
+            const fM = K.clone().sub(W); const len = fM.length(); fM.normalize();
+            const palm = new THREE.Vector3().crossVectors(X.finger, fM).normalize();       // (finger axis = fM x palm)
+            const TB = bp(th[0]), ti = bones.indexOf(th[th.length - 1]);
+            const tEnd = ti >= 0 && cnt[ti] ? cen[ti].clone() : bp(th[th.length - 1]);
+            const tDir = tEnd.sub(TB); if (tDir.lengthSq() < 1e-12) continue; tDir.normalize();
+            const Pc = W.clone().lerp(K, 0.6).addScaledVector(palm, 0.45 * len);
+            const toPalm = Pc.sub(TB); if (toPalm.lengthSq() < 1e-12) continue; toPalm.normalize();
+            const axis = new THREE.Vector3().crossVectors(tDir, toPalm);
+            if (axis.lengthSq() < 1e-10) continue;
+            X.thumb = axis.normalize();
+            SHAPE.r139tm[sd] = { ang: Math.acos(THREE.MathUtils.clamp(tDir.dot(toPalm), -1, 1)), n: th.length };
+          }
+          console.log('[ShapeGLB] thumb: folds into the palm (r139)');
+        } catch (e) { r139Warn('shape thumb axis', e); }
+        return r;
+      };
+      // each copy: the thumb's bend split over its bones, so its tip ends on the palm (not through it)
+      const baseInst139 = shapeInstance;
+      shapeInstance = function (...args) {
+        const I = baseInst139(...args);
+        try {
+          if (I && I.rig4 && SHAPE.r139tm) for (const sd of ['L', 'R']) {
+            const A = I.rig4[sd], M = SHAPE.r139tm[sd]; if (!A || !M) continue;
+            for (const f of A.fingers) if (f.role === 'thumb' && f.axis8) f.max8 = THREE.MathUtils.clamp((M.ang * 1.05) / M.n, 0.25, 1.2);
+          }
+        } catch (e) { r139Warn('shape thumb copy', e); }
+        return I;
+      };
+      // the thumb rests half folded, all the way in when you press X / A
+      const baseCurl139 = shape4Curl;
+      shape4Curl = function (Sx, I) {
+        const r = baseCurl139(Sx, I);
+        try {
+          if (Sx && Sx.r5c) for (const sd of ['L', 'R']) {
+            const A = Sx.rig4 && Sx.rig4[sd], s = Sx.r5c[sd]; if (!A || !s) continue;
+            const c = R139_THUMB_REST + (1 - R139_THUMB_REST) * THREE.MathUtils.clamp(s.b || 0, 0, 1);
+            for (const f of A.fingers) {
+              if (f.role !== 'thumb') continue;
+              const rq = f.b.userData.rest; if (!rq || !f.axis8) continue;
+              f.b.quaternion.copy(rq.q).multiply(_r139Q.setFromAxisAngle(f.axis8, f.max8 * c));
+            }
+          }
+        } catch (e) { r139Warn('shape thumb curl', e); }
+        return r;
+      };
+    }
+    {
+      const baseNet139 = updateNet;
+      updateNet = function (dt) {
+        const r = baseNet139(dt);
+        try { if (DEVR.inRoom) updateR139Pulls(Math.min(dt || 0.016, 0.05)); else { r139Release(0, false); r139Release(1, false); } } catch (e) { r139Warn('pulls', e); }
+        return r;
+      };
+    }
+    window.__r139 = { R139 };
+    // =====================================================================
+    //  r140: THE SHAPE from ./Shapefix2_JA9OIV.glb (Blender rig: Body, Head, Clavice L/R -> Upper arm -> Forearm ->
+    //  Hand, three 3-bone fingers a hand), with ./shape.glb as the fallback (see shapeLoad).
+    //  When the loaded file has this rig, before THE SHAPE's own set-up runs, the file is adapted to what that set-up
+    //  (r121 onwards: 2-bone arm IK, finger curls, the knife in his right fist, head turning, first-person arms)
+    //  already expects, so all of it drives the new model unchanged:
+    //  - Its 106 small skinned meshes become ONE skinned mesh with ONE material (1 draw call instead of 106). The
+    //    file's textures are near-flat (cardboard: an even grey; plastic: plain white; normal maps almost flat), so
+    //    each part's colour is baked into vertex colours (material colour x its texture's average) and the textures
+    //    are dropped and disposed: nothing of the ~8 MB of PNGs ever goes to the GPU (Quest memory stays safe).
+    //  - Skinned against the skeleton the way glTF means it (the vertices are already in the rig's space): the
+    //    Armature node's 0.717 offset is no longer added on top, so the arms turn about the real shoulders / elbows.
+    //  - Bones renamed to the names THE SHAPE's code drives: Upper arm L/R -> UpperArm_L/R, Forearm L/R ->
+    //    Forearm_L/R, Hand L/R -> Hand_L/R (Body and Head as they are). The clavicles stay as the arms' parents.
+    //  - Turned to face the way THE SHAPE faces in the game (+Z); scale and grounding are THE SHAPE's own: his height
+    //    fitted to Hallowcreek's monster, centred on Body, the jacket's hem on the floor.
+    //  - The arm IK bends at the real elbow (Forearm's joint), not half way down the arm, and the old "re-tie the arm
+    //    skin" fix for the previous model is skipped (this model's arms are weighted properly).
+    //  - His eyes: just behind the mask's eye holes. Your own headset view: only his arms (not the clavicles, body or
+    //    head), as before.
+    //  - Hitboxes, gore, the AI, the knife, the cutscene: unchanged (they run on the unseen monster skeleton that
+    //    THE SHAPE follows).
+    // =====================================================================
+    const SHAPE140 = {
+      bones: { 'Upper arm L': 'UpperArm_L', 'Forearm L': 'Forearm_L', 'Hand L': 'Hand_L', 'Upper arm R': 'UpperArm_R', 'Forearm R': 'Forearm_R', 'Hand R': 'Hand_R' },
+      eye: new THREE.Vector3(-0.676, 1.42, 0.81),       // (in the file: just behind the mask's eye holes; turned with him below)
+      adapting: false, active: false,
+      eye0: SHAPE_EYE_MODEL.clone(),                    // (the old model's, for the fallback)
+    };
+    function shape140Is(gltf) {
+      const names = new Set(); if (gltf && gltf.scene) gltf.scene.traverse((o) => { if (o.isBone) names.add(o.name); });
+      return ['Body', 'Head', 'Upper arm L', 'Forearm L', 'Hand L', 'Upper arm R', 'Forearm R', 'Hand R'].every((n) => names.has(n));
+    }
+    // a texture's average colour (linear), from a tiny copy of it; 1 if it can't be read
+    function shape140TexMean(t) {
+      try {
+        const img = t && (t.image || (t.source && t.source.data)); if (!img || !img.width) return [1, 1, 1];
+        const c = document.createElement('canvas'); c.width = c.height = 16;
+        const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 16, 16);
+        const d = g.getImageData(0, 0, 16, 16).data, s = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) { const v = d[i + k] / 255; s[k] += v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+        return s.map((v) => v / (d.length / 4));
+      } catch (e) { return [1, 1, 1]; }
+    }
+    function shape140Adapt(gltf) {
+      const sc = gltf.scene;
+      const parts = []; sc.traverse((o) => { if (o.isSkinnedMesh && o.geometry && o.geometry.attributes.position) parts.push(o); });
+      if (!parts.length) throw new Error('Shapefix2: no skinned mesh');
+      const skel = parts[0].skeleton;
+      // one colour per material: its colour x its texture's average (the textures are near-flat)
+      const tint = new Map(), texs = new Set();
+      for (const p of parts) {
+        const m = Array.isArray(p.material) ? p.material[0] : p.material;
+        if (!tint.has(m)) {
+          const c = m && m.color ? [m.color.r, m.color.g, m.color.b] : [0.5, 0.5, 0.5], tm = m && m.map ? shape140TexMean(m.map) : [1, 1, 1];
+          tint.set(m, c.map((v, k) => v * tm[k]));
+          if (m) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (m[k]) texs.add(m[k]);
+        }
+      }
+      // one geometry (positions are already in the rig's space: the parts' own node offsets are not applied)
+      let nv = 0, ni = 0;
+      for (const p of parts) { nv += p.geometry.attributes.position.count; ni += p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position.count; }
+      const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3);
+      const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), idx = new Uint32Array(ni);
+      let vo = 0, io = 0;
+      for (const p of parts) {
+        const g = p.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, J = g.attributes.skinIndex, W = g.attributes.skinWeight, n = P.count;
+        const c = tint.get(Array.isArray(p.material) ? p.material[0] : p.material);
+        for (let i = 0; i < n; i++) {
+          const o = vo + i;
+          pos[o * 3] = P.getX(i); pos[o * 3 + 1] = P.getY(i); pos[o * 3 + 2] = P.getZ(i);
+          if (N) { nrm[o * 3] = N.getX(i); nrm[o * 3 + 1] = N.getY(i); nrm[o * 3 + 2] = N.getZ(i); }
+          if (U) { uv[o * 2] = U.getX(i); uv[o * 2 + 1] = U.getY(i); }
+          col[o * 3] = c[0]; col[o * 3 + 1] = c[1]; col[o * 3 + 2] = c[2];
+          for (let k = 0; k < 4; k++) { si[o * 4 + k] = J ? J.getComponent(i, k) : 0; sw[o * 4 + k] = W ? W.getComponent(i, k) : (k === 0 ? 1 : 0); }
+        }
+        if (g.index) for (let k = 0; k < g.index.count; k++) idx[io++] = vo + g.index.getX(k);
+        else for (let k = 0; k < n; k++) idx[io++] = vo + k;
+        vo += n;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      geo.computeBoundingBox(); geo.computeBoundingSphere();
+      const mat = new THREE.MeshStandardMaterial({ name: 'Shapefix2', vertexColors: true, roughness: 0.75, metalness: 0 });
+      const merged = new THREE.SkinnedMesh(geo, mat); merged.name = 'Shapefix2';
+      // the old parts out, and everything they held freed (their textures never reach the GPU)
+      for (const p of parts) {
+        if (p.parent) p.parent.remove(p);
+        p.geometry.dispose();
+        for (const m of Array.isArray(p.material) ? p.material : [p.material]) if (m) m.dispose();
+      }
+      for (const t of texs) { try { t.dispose(); if (t.source && t.source.data && t.source.data.close) t.source.data.close(); } catch (e) { } }
+      sc.add(merged);
+      merged.bind(new THREE.Skeleton(skel.bones, skel.boneInverses), new THREE.Matrix4());   // (glTF skinning: no extra node offset)
+      // the names THE SHAPE's code drives
+      sc.traverse((o) => { if (o.isBone && SHAPE140.bones[o.name]) o.name = SHAPE140.bones[o.name]; });
+      // facing the game's way (+Z)
+      sc.rotation.y = Math.PI; sc.updateMatrixWorld(true);
+      console.log('[ShapeGLB] Shapefix2: ' + parts.length + ' parts -> 1 skinned mesh (' + nv + ' vertices), ' + texs.size + ' textures dropped (colours kept), bones renamed, turned to face +Z');
+    }
+    // his own headset view: the arms only (not the clavicles, body or head)
+    function shape140ArmsOnly(sk) {
+      const g = sk.geometry, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, I = g.index, n = g.attributes.position.count;
+      const arm = sk.skeleton.bones.map((b) => /^(UpperArm_|Forearm_|Hand_)/.test(b.name) || (b.parent && /finger|thumb/i.test(b.name)));
+      const isArm = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { let w = 0; for (let c = 0; c < 4; c++) { const wt = SW.getComponent(i, c); if (wt > 0 && arm[SI.getComponent(i, c)]) w += wt; } isArm[i] = w > 0.5 ? 1 : 0; }
+      const out = [];
+      for (let k = 0; k < I.count; k += 3) { const a = I.getX(k), b = I.getX(k + 1), c = I.getX(k + 2); if (isArm[a] && isArm[b] && isArm[c]) out.push(a, b, c); }
+      const geo = g.clone(); geo.setIndex(out);
+      return geo;
+    }
+    // back to how things were before a failed attempt (so ./shape.glb starts clean)
+    function shape140Reset() {
+      SHAPE.ready = false; SHAPE.failed = false; shapeReady.ok = false; SHAPE.src = null; SHAPE.fpGeo = null;
+      SHAPE.rig4 = false; delete SHAPE.fingers4; delete SHAPE.curl8; delete SHAPE.r139tm; delete SHAPE.sockets;
+      SHAPE_EYE_MODEL.copy(SHAPE140.eye0); SHAPE140.active = false; SHAPE140.adapting = false;
+    }
+    {
+      // the arm skin re-tie was for the previous model (no elbow): not needed here
+      const baseReweight140 = shape4Reweight;
+      shape4Reweight = function (sk) {
+        if (SHAPE140.adapting) { console.log('[ShapeGLB] Shapefix2: arm weights kept as painted'); return; }
+        return baseReweight140(sk);
+      };
+      const basePrep140 = shapePrepare;
+      shapePrepare = function (gltf) {
+        if (!shape140Is(gltf)) return basePrep140(gltf);                 // (shape.glb or any other: exactly as before)
+        SHAPE140.adapting = true;
+        try {
+          shape140Adapt(gltf);
+          const r = basePrep140(gltf);
+          if (!SHAPE.rig4) throw new Error('Shapefix2: the arm rig was not picked up');
+          SHAPE_EYE_MODEL.set(-SHAPE140.eye.x, SHAPE140.eye.y, -SHAPE140.eye.z);   // (turned with him)
+          let sk = null; gltf.scene.traverse((o) => { if (!sk && o.isSkinnedMesh) sk = o; });
+          SHAPE.fpGeo = shape140ArmsOnly(sk);
+          SHAPE140.active = true;
+          console.log('[ShapeGLB] Shapefix2_JA9OIV.glb is THE SHAPE (eyes at ' + SHAPE_EYE_MODEL.toArray().map((v) => v.toFixed(3)).join(', ') + ')');
+          return r;
+        } finally { SHAPE140.adapting = false; }
+      };
+      // each copy: the arm bends at its real elbow (the Forearm joint)
+      const baseInst140 = shapeInstance;
+      shapeInstance = function (...args) {
+        const I = baseInst140(...args);
+        try {
+          if (SHAPE140.active && I && I.rig4) {
+            I.root.updateMatrixWorld(true);
+            for (const sd of ['L', 'R']) {
+              const A = I.rig4[sd]; if (!A) continue;
+              const E = A.F.getWorldPosition(new THREE.Vector3());
+              A.eU = A.U.worldToLocal(E.clone()); A.eF = A.F.worldToLocal(E.clone());
+              // the finger curl axes were measured in the file's own frame (before he was turned to face +Z):
+              // put them in each finger bone's frame from that frame, not from the turned one
+              const X = SHAPE.curl8 && SHAPE.curl8[sd]; if (!X) continue;
+              const q0 = I.scene0.getWorldQuaternion(new THREE.Quaternion()).invert();
+              for (const f of A.fingers) {
+                const bq = q0.clone().multiply(f.b.getWorldQuaternion(new THREE.Quaternion()));
+                f.axis8 = (f.role === 'thumb' ? X.thumb : X.finger).clone().applyQuaternion(bq.invert()).normalize();
+              }
+            }
+          }
+        } catch (e) { console.warn('[ShapeGLB] Shapefix2 elbow', e); }
+        return I;
+      };
+    }
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
       if (!titleActive) horrorAudio.start(); // backup in case the click handler didn't get to run (on the title screen PLAY starts it)
