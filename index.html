@@ -39430,6 +39430,488 @@
         return I;
       };
     }
+    // =====================================================================
+    //  r141: THE START HUB — an angled 3-panel VR dashboard in the start chamber (in place of the curved
+    //  LOBBY / UPDATES panel, which stays built underneath and comes back if HUB_ON is set to false)
+    //  - CENTRE: GRIMAPE (the same dripping logo), a live "days until Christmas" countdown, JOIN WAITING ROOM / PLAY
+    //    (with a Santa hat), STORY MODE (coming soon), SHOP, and SETTINGS / STATS / CONTROLS along the bottom.
+    //    SHOP, SETTINGS, STATS and CONTROLS open on the centre panel with a BACK button.
+    //  - LEFT "WHAT'S NEW": the update board (the same LOBBY_UPDATES list) and tips, under red/orange/bone category
+    //    headers; scroll with the arrows or the thumbstick while you point at it.
+    //  - RIGHT "DAILY CHALLENGES": your coins (save.coins), a DAILY REWARD claim (+25 once a day), and three
+    //    challenges that reset each day: survive a round (escape a map), repair generators, dismember limbs. They
+    //    count from the game itself (endings, the generators running, every severed piece) and pay coins when done.
+    //  - TIP ticker under the centre panel: a new tip every 8 seconds.
+    //  - Christmas: snow caps along the top of the panels, and a pooled falling snow (one small Points cloud
+    //    round your head, 320 flakes) in the start chamber and the waiting room; it switches itself off (not drawn,
+    //    not updated) the moment you're in a match. Snow can be turned off in SETTINGS.
+    //  - Pointing: the white lobby lasers and reticle now land on these panels; buttons glow and grow a little
+    //    under a laser, Trigger clicks (with a tick of vibration). On a computer the mouse does the same; Enter still
+    //    starts. PLAY runs the same pressPlay() as before, so the fade, the waiting room and everything after it
+    //    are unchanged.
+    // =====================================================================
+    const HUB_ON = true;
+    const HUB = {
+      on: HUB_ON, view: 'main', hover: {}, prevTrig: [false, false], scroll: 0, scrollT: 0, msg: '', msgT: 0,
+      tip: 0, tipT: 0, lastSec: -1, hits: [], panels: {}, flash: null,
+      data: { day: '', claimed: '', prog: { survive: 0, gens: 0, limbs: 0 }, done: {}, total: { survive: 0, gens: 0, limbs: 0, challenges: 0, rewards: 0 }, snowLobby: true, snowRoom: true, ticker: true },
+    };
+    const HUB_KEY = 'grimape_hub_v1';
+    const HUB_CHALLENGES = [
+      { id: 'survive', label: 'SURVIVE A ROUND', sub: 'Escape any map', target: 1, coins: 40 },
+      { id: 'gens', label: 'REPAIR GENERATORS', sub: 'Get generators running', target: 3, coins: 30 },
+      { id: 'limbs', label: 'DISMEMBER LIMBS', sub: 'Arms, heads, halves: anything that comes off', target: 5, coins: 30 },
+    ];
+    const HUB_DAILY_REWARD = 25;
+    const HUB_TIPS = [
+      'Swing your arms against the ground to run and climb, like a gorilla.',
+      'Get every generator running, then fix and fuel the boat to escape.',
+      'Hold GRIP on a dummy\'s arm and pull your hand away to rip it off.',
+      'Click a thumbstick in the waiting room to open the menu: turning, role, voice, volume.',
+      'Spend coins at THE TRADER in the corner of the waiting room.',
+      'The flashlight is on B / Y. Batteries are not forever.',
+      'Stun the monster with the shotgun, chain him, and drag him into deep water.',
+      'Only one player can be the monster. Pick MONSTER in the menu.',
+      'Escapes pay coins: more the first time you beat a map.',
+      'Hallowcreek belongs to THE SHAPE. Stay out of the streetlights.',
+      'Your daily challenges reset at midnight. Claim the daily reward every day.',
+    ];
+    const HUB_CONTROLS = [
+      ['MOVE', 'Push your hands against the ground and throw yourself (gorilla locomotion)'],
+      ['TURN', 'Right thumbstick (snap / smooth / off in SETTINGS or the menu)'],
+      ['MENU', 'Click a thumbstick (desktop: Tab / Esc)'],
+      ['GRAB', 'GRIP: hold items, doors, ropes, dummy limbs'],
+      ['USE / FIRE', 'TRIGGER'],
+      ['FLASHLIGHT', 'B / Y'],
+      ['SWIM', 'Stroke with both arms in deep water'],
+      ['DESKTOP', 'WASD / mouse; Enter starts from this hub'],
+    ];
+    function hubDayKey(d = new Date()) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+    function hubLoad() {
+      try { const s = JSON.parse(localStorage.getItem(HUB_KEY) || 'null'); if (s) { Object.assign(HUB.data, s); HUB.data.prog = Object.assign({ survive: 0, gens: 0, limbs: 0 }, s.prog); HUB.data.total = Object.assign({ survive: 0, gens: 0, limbs: 0, challenges: 0, rewards: 0 }, s.total); HUB.data.done = s.done || {}; } } catch (e) { }
+      hubNewDay();
+    }
+    function hubSave() { try { localStorage.setItem(HUB_KEY, JSON.stringify(HUB.data)); } catch (e) { } }
+    function hubNewDay() {
+      const k = hubDayKey();
+      if (HUB.data.day !== k) { HUB.data.day = k; HUB.data.prog = { survive: 0, gens: 0, limbs: 0 }; HUB.data.done = {}; hubSave(); HUB.dirtyR = true; }
+    }
+    // a challenge moved on (called from the trackers below)
+    function hubProgress(id, n) {
+      hubNewDay();
+      HUB.data.total[id] = (HUB.data.total[id] || 0) + n;
+      const C = HUB_CHALLENGES.find((c) => c.id === id);
+      HUB.data.prog[id] = Math.min(C.target, (HUB.data.prog[id] || 0) + n);
+      if (HUB.data.prog[id] >= C.target && !HUB.data.done[id]) {
+        HUB.data.done[id] = true; HUB.data.total.challenges++;
+        save.coins += C.coins; writeSave();
+        try { showToast('DAILY CHALLENGE DONE: ' + C.label, '+' + C.coins + ' COINS  ·  ' + save.coins + ' coins'); } catch (e) { }
+      }
+      hubSave(); HUB.dirtyR = true;
+    }
+    // ---------- drawing ----------
+    const HUB_RED = '#b3121c', HUB_BONE = '#e8dcc0', HUB_DIM = 'rgba(232,220,192,0.55)', HUB_GOLD = '#ffd27a';
+    function hubPanelBack(g, W, H, title) {
+      g.clearRect(0, 0, W, H);
+      const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(22,10,10,0.96)'); gr.addColorStop(1, 'rgba(7,6,7,0.96)');
+      roundRect(g, 4, 4, W - 8, H - 8, 26); g.fillStyle = gr; g.fill();
+      g.lineWidth = 4; g.strokeStyle = 'rgba(179,18,28,0.85)'; g.stroke();
+      roundRect(g, 14, 14, W - 28, H - 28, 20); g.lineWidth = 1.5; g.strokeStyle = 'rgba(232,220,192,0.18)'; g.stroke();
+      // a few dried drips running down from the top edge
+      g.fillStyle = 'rgba(110,0,10,0.55)';
+      for (let k = 0; k < 7; k++) { const x = 40 + ((k * 137) % (W - 80)), l = 18 + ((k * 53) % 46); g.beginPath(); g.ellipse(x, 6 + l / 2, 3 + (k % 3), l / 2, 0, 0, Math.PI * 2); g.fill(); }
+      if (title) {
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.font = `bold 44px ${TITLE_FONT}`; g.fillStyle = HUB_BONE; g.fillText(title, W / 2, 58);
+        g.fillStyle = HUB_RED; g.fillRect(W / 2 - 120, 88, 240, 3);
+      }
+    }
+    // a button: dark red slab, bone label; hover glows and grows a little; disabled is dimmed
+    function hubButton(P, id, x, y, w, h, label, o = {}) {
+      const g = P.g, hov = !o.disabled && Object.values(HUB.hover).includes(P.key + ':' + id), s = hov ? 1.04 : 1;
+      const cx = x + w / 2, cy = y + h / 2, W = w * s, Hh = h * s, X = cx - W / 2, Y = cy - Hh / 2;
+      g.save();
+      if (hov) { g.shadowColor = 'rgba(255,60,40,0.9)'; g.shadowBlur = 26; }
+      roundRect(g, X, Y, W, Hh, Math.min(18, h / 3));
+      const gr = g.createLinearGradient(0, Y, 0, Y + Hh);
+      if (o.disabled) { gr.addColorStop(0, '#231c1c'); gr.addColorStop(1, '#151212'); }
+      else if (o.on) { gr.addColorStop(0, '#2f6b33'); gr.addColorStop(1, '#173a1a'); }
+      else if (o.big) { gr.addColorStop(0, hov ? '#d0202c' : '#9e101a'); gr.addColorStop(1, hov ? '#6d0910' : '#4a060b'); }
+      else { gr.addColorStop(0, hov ? '#5a1418' : '#3a0d10'); gr.addColorStop(1, hov ? '#2c080a' : '#1c0607'); }
+      g.fillStyle = gr; g.fill();
+      g.shadowBlur = 0;
+      g.lineWidth = hov ? 3.5 : 2; g.strokeStyle = o.disabled ? 'rgba(232,220,192,0.2)' : hov ? '#ffb090' : 'rgba(232,220,192,0.55)'; g.stroke();
+      g.fillStyle = o.disabled ? 'rgba(232,220,192,0.38)' : HUB_BONE; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `bold ${Math.round((o.size || 30) * s)}px ${o.big ? TITLE_FONT : LOBBY_SANS}`;
+      g.fillText(label, cx, cy + (o.sub ? -Hh * 0.14 : 0));
+      if (o.sub) { g.font = `bold ${Math.round(17 * s)}px ${LOBBY_MONO}`; g.fillStyle = o.disabled ? 'rgba(232,220,192,0.32)' : 'rgba(232,220,192,0.75)'; g.fillText(o.sub, cx, cy + Hh * 0.27); }
+      g.restore();
+      P.btns.push({ id, x, y, w, h, disabled: !!o.disabled });
+    }
+    function hubSantaHat(g, x, y, s) {
+      g.save(); g.translate(x, y); g.rotate(-0.35); g.scale(s, s);
+      g.fillStyle = '#c4161c'; g.beginPath(); g.moveTo(-34, 0); g.quadraticCurveTo(-8, -40, 26, -58); g.quadraticCurveTo(18, -28, 34, 0); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.moveTo(4, -10); g.quadraticCurveTo(14, -34, 26, -58); g.quadraticCurveTo(22, -26, 34, 0); g.closePath(); g.fill();
+      g.fillStyle = '#f4f4f0'; roundRect(g, -40, -6, 80, 16, 8); g.fill();
+      g.beginPath(); g.arc(28, -58, 10, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+    function hubCountdown() {
+      const now = new Date(); let xmas = new Date(now.getFullYear(), 11, 25);
+      if (now.getMonth() === 11 && now.getDate() === 25) return { merry: true };
+      if (now > xmas) xmas = new Date(now.getFullYear() + 1, 11, 25);
+      const ms = xmas - now, d = Math.floor(ms / 86400000), h = Math.floor(ms / 3600000) % 24, m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
+      return { d, hms: [h, m, s].map((v) => String(v).padStart(2, '0')).join(':') };
+    }
+    function hubDrawCentre(P) {
+      const g = P.g, W = P.cw, H = P.ch; P.btns = [];
+      hubPanelBack(g, W, H, null);
+      // (the GRIMAPE logo sits on its own plane over the top 150 px)
+      const cd = hubCountdown();
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `bold 24px ${LOBBY_MONO}`; g.fillStyle = '#cfe4ff';
+      g.fillText(cd.merry ? '❄  MERRY CHRISTMAS  ❄' : `❄  ${cd.d} DAY${cd.d === 1 ? '' : 'S'} UNTIL CHRISTMAS  ·  ${cd.hms}  ❄`, W / 2, 168);
+      if (HUB.view === 'main') {
+        hubButton(P, 'play', 70, 200, W - 140, 150, 'JOIN WAITING ROOM / PLAY', { big: true, size: 54, sub: 'multiplayer · pick a map · survive' });
+        hubSantaHat(g, 104, 210, 0.95);
+        const bw = (W - 140 - 20) / 2;
+        hubButton(P, 'story', 70, 368, bw, 112, 'STORY MODE', { disabled: true, size: 30, sub: 'COMING SOON' });
+        hubButton(P, 'shop', 70 + bw + 20, 368, bw, 112, 'SHOP', { size: 34, sub: `${save.coins} COINS` });
+        const uw = (W - 140 - 40) / 3;
+        ['SETTINGS', 'STATS', 'CONTROLS'].forEach((l, k) => hubButton(P, l.toLowerCase(), 70 + k * (uw + 20), 512, uw, 84, l, { size: 26 }));
+        if (HUB.msgT > 0) { g.font = `bold 22px ${LOBBY_MONO}`; g.fillStyle = HUB_GOLD; g.fillText(HUB.msg, W / 2, 630); }
+        else { g.font = `18px ${LOBBY_MONO}`; g.fillStyle = HUB_DIM; g.fillText('point and pull the TRIGGER  ·  desktop: click, or press Enter to play', W / 2, 630); }
+        return;
+      }
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      const head = (t, y) => { g.font = `bold 34px ${TITLE_FONT}`; g.fillStyle = HUB_BONE; g.textAlign = 'center'; g.fillText(t, W / 2, y); g.fillStyle = HUB_RED; g.fillRect(W / 2 - 90, y + 12, 180, 3); g.textAlign = 'left'; };
+      if (HUB.view === 'settings') {
+        head('SETTINGS', 218);
+        g.font = `bold 22px ${LOBBY_SANS}`; g.fillStyle = '#c8b894'; g.fillText('TURNING', 80, 272);
+        [['snap', 'SNAP'], ['smooth', 'SMOOTH'], ['none', 'OFF']].forEach(([id, l], k) => hubButton(P, 'turn:' + id, 80 + k * 292, 286, 272, 66, l, { on: turnMode === id, size: 26 }));
+        g.font = `bold 22px ${LOBBY_SANS}`; g.fillStyle = '#c8b894'; g.fillText('CHRISTMAS', 80, 394);
+        hubButton(P, 'snowLobby', 80, 408, 418, 62, `SNOW HERE: ${HUB.data.snowLobby ? 'ON' : 'OFF'}`, { on: HUB.data.snowLobby, size: 22 });
+        hubButton(P, 'snowRoom', 526, 408, 418, 62, `SNOW IN WAITING ROOM: ${HUB.data.snowRoom ? 'ON' : 'OFF'}`, { on: HUB.data.snowRoom, size: 20 });
+        hubButton(P, 'ticker', 80, 480, 418, 56, `TIP TICKER: ${HUB.data.ticker ? 'ON' : 'OFF'}`, { on: HUB.data.ticker, size: 22 });
+        g.font = `17px ${LOBBY_MONO}`; g.fillStyle = HUB_DIM; g.fillText('Role, voice chat and volume: the menu', 526, 503); g.fillText('in the waiting room (click a thumbstick).', 526, 525);
+      } else if (HUB.view === 'stats') {
+        head('STATS', 218);
+        const best = save.best ? Math.max(0, ...Object.values(save.best).map((v) => +v || 0)) : 0;
+        const rows = [['COINS', save.coins], ['MAPS ESCAPED', save.escapes || 0], ['ROUNDS SURVIVED', HUB.data.total.survive], ['GENERATORS REPAIRED', HUB.data.total.gens],
+                      ['LIMBS DISMEMBERED', HUB.data.total.limbs], ['DAILY CHALLENGES DONE', HUB.data.total.challenges], ['DAILY REWARDS CLAIMED', HUB.data.total.rewards], ['BEST SUNRISE BOAT RUN', best + ' coins']];
+        rows.forEach(([k, v], i) => {
+          const y = 272 + i * 38; g.font = `bold 22px ${LOBBY_SANS}`; g.fillStyle = '#c8b894'; g.fillText(k, 110, y);
+          g.textAlign = 'right'; g.fillStyle = HUB_BONE; g.font = `bold 24px ${LOBBY_MONO}`; g.fillText(String(v), W - 110, y); g.textAlign = 'left';
+          g.fillStyle = 'rgba(232,220,192,0.12)'; g.fillRect(110, y + 10, W - 220, 1);
+        });
+      } else if (HUB.view === 'controls') {
+        head('CONTROLS', 218);
+        HUB_CONTROLS.forEach(([k, v], i) => {
+          const y = 270 + i * 40; g.font = `bold 21px ${LOBBY_SANS}`; g.fillStyle = HUB_RED; g.fillText(k, 80, y);
+          g.font = `18px ${LOBBY_MONO}`; g.fillStyle = HUB_BONE; g.fillText(v, 270, y);
+        });
+      } else if (HUB.view === 'shop') {
+        head('THE TRADER', 218);
+        g.font = `bold 40px ${LOBBY_MONO}`; g.fillStyle = HUB_GOLD; g.textAlign = 'center'; g.fillText(`${save.coins} COINS`, W / 2, 282); g.textAlign = 'left';
+        g.font = `20px ${LOBBY_MONO}`; g.fillStyle = HUB_BONE;
+        wrapLines(g, `THE TRADER keeps his counter in the corner of the waiting room: flashlights, bands, masks and wrist charms. You own ${(save.owned || []).length} items. Escapes, boat runs, daily challenges and the daily reward all pay coins.`, W - 180).forEach((l, k) => g.fillText(l, 90, 330 + k * 30));
+        hubButton(P, 'gotoShop', 220, 452, W - 440, 84, 'GO TO THE TRADER', { big: true, size: 36 });
+      }
+      hubButton(P, 'back', W / 2 - 130, 560, 260, 62, 'BACK', { size: 26 });
+    }
+    function hubLeftLines() {
+      if (HUB.leftLines) return HUB.leftLines;
+      const g = HUB.panels.left.g, maxW = HUB.panels.left.cw - 90, out = [];
+      const tagCol = { NEW: '#ff3b3b', UPDATE: '#ff9a3c', FIX: '#e8dcc0' };
+      out.push({ t: '☠ LATEST', f: `bold 26px ${TITLE_FONT}`, c: HUB_RED, h: 38 });
+      for (const u of LOBBY_UPDATES.slice(0, 14)) {
+        out.push({ t: `${u.tag}  ·  ${u.date}`, f: `bold 17px ${LOBBY_MONO}`, c: tagCol[u.tag] || HUB_BONE, h: 24 });
+        g.font = `bold 21px ${LOBBY_SANS}`; for (const l of wrapLines(g, u.title, maxW)) out.push({ t: l, f: `bold 21px ${LOBBY_SANS}`, c: HUB_BONE, h: 27 });
+        g.font = `17px ${LOBBY_MONO}`; const body = wrapLines(g, u.text, maxW); for (const l of body.slice(0, 6)) out.push({ t: l, f: `17px ${LOBBY_MONO}`, c: HUB_DIM, h: 22 });
+        if (body.length > 6) out.push({ t: '…', f: `17px ${LOBBY_MONO}`, c: HUB_DIM, h: 22 });
+        out.push({ t: '', h: 14 });
+      }
+      out.push({ t: '☠ SURVIVAL TIPS', f: `bold 26px ${TITLE_FONT}`, c: '#ff9a3c', h: 40 });
+      for (const t of HUB_TIPS) { g.font = `18px ${LOBBY_MONO}`; wrapLines(g, '• ' + t, maxW).forEach((l, k) => out.push({ t: (k ? '  ' : '') + l, f: `18px ${LOBBY_MONO}`, c: HUB_BONE, h: 24 })); }
+      HUB.leftLines = out;
+      return out;
+    }
+    function hubDrawLeft(P) {
+      const g = P.g, W = P.cw, H = P.ch; P.btns = [];
+      hubPanelBack(g, W, H, "WHAT'S NEW");
+      const lines = hubLeftLines(), top = 112, bottom = H - 30;
+      HUB.scroll = THREE.MathUtils.clamp(HUB.scroll, 0, Math.max(0, lines.length - 8));
+      g.save(); g.beginPath(); g.rect(30, top, W - 100, bottom - top); g.clip();
+      let y = top + 6;
+      g.textAlign = 'left'; g.textBaseline = 'top';
+      for (let i = Math.floor(HUB.scroll); i < lines.length && y < bottom; i++) {
+        const L = lines[i]; if (L.t) { g.font = L.f; g.fillStyle = L.c; g.fillText(L.t, 44, y); } y += L.h;
+      }
+      g.restore();
+      // the scroll bar and its arrows
+      const frac = lines.length > 8 ? HUB.scroll / (lines.length - 8) : 0;
+      g.fillStyle = 'rgba(232,220,192,0.12)'; g.fillRect(W - 46, top + 70, 8, bottom - top - 140);
+      g.fillStyle = HUB_RED; g.fillRect(W - 46, top + 70 + frac * (bottom - top - 200), 8, 60);
+      hubButton(P, 'up', W - 70, top, 56, 56, '▲', { size: 24 });
+      hubButton(P, 'down', W - 70, bottom - 56, 56, 56, '▼', { size: 24 });
+    }
+    function hubDrawRight(P) {
+      const g = P.g, W = P.cw, H = P.ch; P.btns = [];
+      hubNewDay();
+      hubPanelBack(g, W, H, 'DAILY CHALLENGES');
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `bold 46px ${LOBBY_MONO}`; g.fillStyle = HUB_GOLD; g.fillText(`${save.coins}`, W / 2, 140);
+      g.font = `16px ${LOBBY_MONO}`; g.fillStyle = HUB_DIM; g.fillText('COINS', W / 2, 172);
+      const claimed = HUB.data.claimed === hubDayKey();
+      if (claimed) {
+        const t = new Date(); const mid = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1); const ms = mid - t;
+        hubButton(P, 'claim', 60, 196, W - 120, 82, 'DAILY REWARD CLAIMED', { disabled: true, size: 24, sub: `next in ${Math.floor(ms / 3600000)}h ${Math.floor(ms / 60000) % 60}m` });
+      } else hubButton(P, 'claim', 60, 196, W - 120, 82, `DAILY REWARD · CLAIM +${HUB_DAILY_REWARD}`, { big: true, size: 30 });
+      HUB_CHALLENGES.forEach((C, k) => {
+        const y = 306 + k * 108, p = HUB.data.prog[C.id] || 0, done = !!HUB.data.done[C.id];
+        roundRect(g, 50, y, W - 100, 94, 14); g.fillStyle = done ? 'rgba(40,90,44,0.45)' : 'rgba(255,255,255,0.04)'; g.fill();
+        g.lineWidth = 1.5; g.strokeStyle = done ? 'rgba(138,255,154,0.6)' : 'rgba(232,220,192,0.22)'; g.stroke();
+        g.textAlign = 'left'; g.font = `bold 22px ${LOBBY_SANS}`; g.fillStyle = done ? '#8aff9a' : HUB_BONE; g.fillText((done ? '✓ ' : '') + C.label, 70, y + 24);
+        g.font = `15px ${LOBBY_MONO}`; g.fillStyle = HUB_DIM; g.fillText(C.sub, 70, y + 48);
+        g.textAlign = 'right'; g.font = `bold 18px ${LOBBY_MONO}`; g.fillStyle = HUB_GOLD; g.fillText(`+${C.coins}`, W - 70, y + 24);
+        g.fillStyle = HUB_BONE; g.fillText(`${p}/${C.target}`, W - 70, y + 48);
+        g.fillStyle = 'rgba(232,220,192,0.12)'; g.fillRect(70, y + 68, W - 140, 10);
+        g.fillStyle = done ? '#5fd06a' : HUB_RED; g.fillRect(70, y + 68, (W - 140) * Math.min(1, p / C.target), 10);
+      });
+      g.textAlign = 'center'; g.font = `15px ${LOBBY_MONO}`; g.fillStyle = HUB_DIM; g.fillText('resets at midnight · progress counts in any match', W / 2, H - 30);
+    }
+    function hubDrawTicker(P) {
+      const g = P.g, W = P.cw, H = P.ch; P.btns = [];
+      g.clearRect(0, 0, W, H);
+      roundRect(g, 2, 2, W - 4, H - 4, H / 2 - 2); g.fillStyle = 'rgba(10,6,6,0.92)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(179,18,28,0.8)'; g.stroke();
+      g.textBaseline = 'middle'; g.textAlign = 'left';
+      g.font = `bold 24px ${TITLE_FONT}`; g.fillStyle = HUB_RED; g.fillText('TIP', 26, H / 2 + 1);
+      g.font = `19px ${LOBBY_MONO}`; g.fillStyle = HUB_BONE;
+      let t = HUB_TIPS[HUB.tip % HUB_TIPS.length]; while (g.measureText(t).width > W - 110 && t.length > 4) t = t.slice(0, -2);
+      g.fillText(t, 84, H / 2 + 1);
+    }
+    // ---------- the 3D panels ----------
+    function hubMakePanel(key, w, h, cw, draw, pos, rotY) {
+      const c = document.createElement('canvas'); c.width = cw; c.height = Math.round(cw * h / w);
+      const tex = lobbyTexture(c);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
+      mesh.position.copy(pos); mesh.rotation.y = rotY || 0; mesh.renderOrder = 5;
+      const P = { key, mesh, tex, g: c.getContext('2d'), cw: c.width, ch: c.height, w, h, draw, btns: [], dirty: true };
+      mesh.userData.hubPanel = P;
+      HUB.panels[key] = P; HUB.hits.push(mesh); HUB.group.add(mesh);
+      return P;
+    }
+    // a lumpy white snow cap along a panel's top edge (a few squashed blobs, one mesh)
+    function hubSnowCap(P) {
+      const parts = [], rnd = mulberry32(key2seed(P.key)), n = Math.max(6, Math.round(P.w / 0.045));
+      for (let i = 0; i < n; i++) {
+        const g = new THREE.IcosahedronGeometry(1, 1), x = -P.w / 2 + 0.02 + (P.w - 0.04) * (i + rnd() * 0.6) / n;
+        g.scale(0.03 + rnd() * 0.02, 0.012 + rnd() * 0.012, 0.022 + rnd() * 0.008); g.translate(x, P.h / 2 + 0.004, 0.004);
+        parts.push(g);
+      }
+      const geo = mergeGeometries(parts); parts.forEach((g) => g.dispose());
+      const N = geo.attributes.normal, col = new Float32Array(N.count * 3);
+      for (let i = 0; i < N.count; i++) { const k = 0.72 + 0.28 * Math.max(0, N.getY(i)); col[i * 3] = k * 0.95; col[i * 3 + 1] = k * 0.97; col[i * 3 + 2] = k; }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const cap = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+      cap.renderOrder = 6; P.mesh.add(cap);
+    }
+    function key2seed(s) { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
+    function hubBuild() {
+      HUB.group = new THREE.Group(); HUB.group.name = 'startHub';
+      titleGroup.add(HUB.group);
+      const D = 1.05, Y = 0.47, side = THREE.MathUtils.degToRad(47);
+      const C = hubMakePanel('centre', 0.92, 0.62, 1024, hubDrawCentre, new THREE.Vector3(0, Y, -D), 0);
+      hubMakePanel('left', 0.66, 0.56, 768, hubDrawLeft, new THREE.Vector3(-Math.sin(side) * D, Y, -Math.cos(side) * D), side);
+      hubMakePanel('right', 0.66, 0.56, 768, hubDrawRight, new THREE.Vector3(Math.sin(side) * D, Y, -Math.cos(side) * D), -side);
+      HUB.ticker = hubMakePanel('ticker', 0.92, 0.06, 1024, hubDrawTicker, new THREE.Vector3(0, Y - 0.31 - 0.045, -D), 0);
+      HUB.hits.splice(HUB.hits.indexOf(HUB.ticker.mesh), 1);                // (the ticker isn't a button)
+      for (const k of ['centre', 'left', 'right']) hubSnowCap(HUB.panels[k]);
+      // the GRIMAPE logo (the same animated, dripping one), over the top of the centre panel
+      const lw = 0.62, lh = lw * LY.head.h / LY.head.w;
+      const logo = new THREE.Mesh(new THREE.PlaneGeometry(lw, lh), new THREE.MeshBasicMaterial({ map: headTex, transparent: true, depthWrite: false, fog: false }));
+      logo.position.set(0, C.h / 2 - lh / 2 - 0.004, 0.003); logo.renderOrder = 7; C.mesh.add(logo);
+    }
+    // ---------- pooled snow: one Points cloud round your head ----------
+    function hubBuildSnow() {
+      const n = 320, pos = new Float32Array(n * 3), vel = new Float32Array(n), rnd = mulberry32(2512);
+      for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * 4.4; pos[i * 3 + 1] = rnd() * 3; pos[i * 3 + 2] = (rnd() - 0.5) * 4.4; vel[i] = 0.18 + rnd() * 0.22; }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+      const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+      const rg = g.createRadialGradient(16, 16, 0, 16, 16, 16); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.5, 'rgba(240,246,255,0.7)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, 32, 32);
+      const tex = new THREE.CanvasTexture(c);
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.022, map: tex, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+      pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 8;
+      scene.add(pts);
+      HUB.snow = { pts, pos, vel, n, t: 0, centre: new THREE.Vector3() };
+    }
+    const _hubCam = new THREE.Vector3();
+    function hubUpdateSnow(dt) {
+      const S = HUB.snow; if (!S) return;
+      const lobby = titleActive && titleGroup.visible && HUB.data.snowLobby;
+      const room = !titleActive && currentMap === 'waiting' && HUB.data.snowRoom;
+      const on = lobby || room;
+      S.pts.visible = on;
+      if (!on) return;                                                      // (in a match: not drawn, not updated)
+      S.t += dt;
+      camera.getWorldPosition(_hubCam);
+      const k = (playerRig.scale && playerRig.scale.x) || 1;               // (sized to you: you're small in VR)
+      S.pts.scale.setScalar(k); S.pts.position.set(_hubCam.x, _hubCam.y - 1.6 * k, _hubCam.z);
+      const P = S.pos;
+      for (let i = 0; i < S.n; i++) {
+        const j = i * 3;
+        P[j + 1] -= S.vel[i] * dt;
+        P[j] += Math.sin(S.t * 0.8 + i) * 0.06 * dt; P[j + 2] += Math.cos(S.t * 0.6 + i * 1.7) * 0.05 * dt;
+        if (P[j + 1] < 0) { P[j + 1] += 3; P[j] = (Math.random() - 0.5) * 4.4; P[j + 2] = (Math.random() - 0.5) * 4.4; }
+      }
+      S.pts.geometry.attributes.position.needsUpdate = true;
+    }
+    // ---------- the trackers for the daily challenges (from the game itself, nothing changed) ----------
+    const _hubPieces = new WeakSet(), _hubGens = new Map();
+    function hubTrack() {
+      if (ending && ending !== HUB.lastEnding) { HUB.lastEnding = ending; hubProgress('survive', 1); }
+      if (!ending) HUB.lastEnding = null;
+      for (const g of generators) {
+        const was = _hubGens.get(g), now = !!g.running;
+        if (was === false && now) hubProgress('gens', 1);
+        _hubGens.set(g, now);
+      }
+      let cut = 0;
+      for (const p of DSV.pieces) if (p && !_hubPieces.has(p)) { _hubPieces.add(p); cut++; }
+      if (cut) hubProgress('limbs', cut);
+    }
+    // ---------- pointing and clicking ----------
+    const _hubRay = new THREE.Raycaster(), _hubM = new THREE.Matrix4();
+    function hubHit(origin, dir) {
+      _hubRay.ray.origin.copy(origin); _hubRay.ray.direction.copy(dir); _hubRay.far = 6;
+      const h = _hubRay.intersectObjects(HUB.hits, false)[0]; if (!h || !h.uv) return null;
+      const P = h.object.userData.hubPanel, cx = h.uv.x * P.cw, cy = (1 - h.uv.y) * P.ch;
+      const b = P.btns.find((b) => !b.disabled && cx >= b.x - 6 && cx <= b.x + b.w + 6 && cy >= b.y - 6 && cy <= b.y + b.h + 6);
+      return { P, point: h.point, t: h.distance, btn: b ? P.key + ':' + b.id : null, id: b ? b.id : null };
+    }
+    function hubClick(H, inVR) {
+      if (!H || !H.id) return false;
+      const id = H.id, key = H.P.key;
+      HUB.dirtyAll = true;
+      if (key === 'centre') {
+        if (id === 'play' || id === 'gotoShop') { HUB.view = 'main'; pressPlay(inVR); return true; }
+        if (id === 'shop' || id === 'settings' || id === 'stats' || id === 'controls') { HUB.view = id; return true; }
+        if (id === 'back') { HUB.view = 'main'; return true; }
+        if (id.startsWith('turn:')) { turnMode = id.slice(5); snapReady = true; try { localStorage.setItem('grimape_turn', turnMode); } catch (e) { } return true; }
+        if (id === 'snowLobby' || id === 'snowRoom' || id === 'ticker') { HUB.data[id] = !HUB.data[id]; hubSave(); return true; }
+      } else if (key === 'left') {
+        HUB.scroll += id === 'up' ? -6 : 6; return true;
+      } else if (key === 'right' && id === 'claim') {
+        hubNewDay();
+        if (HUB.data.claimed !== hubDayKey()) {
+          HUB.data.claimed = hubDayKey(); HUB.data.total.rewards++; save.coins += HUB_DAILY_REWARD; writeSave(); hubSave();
+          HUB.msg = `DAILY REWARD: +${HUB_DAILY_REWARD} COINS`; HUB.msgT = 3;
+          try { gameAudio.chime(); } catch (e) { }
+        }
+        return true;
+      }
+      return false;
+    }
+    function hubRedraw(dt) {
+      const sec = Math.floor(Date.now() / 1000);
+      if (sec !== HUB.lastSec) { HUB.lastSec = sec; HUB.panels.centre.dirty = true; if (sec % 30 === 0) HUB.panels.right.dirty = true; }
+      if (HUB.msgT > 0) { HUB.msgT -= dt; if (HUB.msgT <= 0) HUB.panels.centre.dirty = true; }
+      HUB.tipT += dt;
+      HUB.ticker.mesh.visible = HUB.data.ticker;
+      if (HUB.tipT >= 8) { HUB.tipT = 0; HUB.tip++; HUB.ticker.dirty = true; }
+      if (HUB.dirtyR) { HUB.dirtyR = false; HUB.panels.right.dirty = true; }
+      for (const P of Object.values(HUB.panels)) {
+        if (!(P.dirty || HUB.dirtyAll)) continue;
+        P.dirty = false; P.draw(P); P.tex.needsUpdate = true;
+      }
+      HUB.dirtyAll = false;
+    }
+    function hubSetHover(src, id) {
+      const before = HUB.hover[src];
+      if (before === id) return false;
+      HUB.hover[src] = id;
+      for (const k of [before, id]) if (k) { const P = HUB.panels[k.split(':')[0]]; if (P) P.dirty = true; }
+      return true;
+    }
+    // VR: after the lobby's own update (which now hits nothing), the lasers land on the hub
+    function hubUpdateVR(dt) {
+      const armed = titleTime > TITLE_ARM_DELAY && !titleTransition;
+      for (let i = 0; i < controllers.length; i++) {
+        const c = controllers[i], P = lobbyPointers[i];
+        const trig = btn(c, 0), edge = trig && !HUB.prevTrig[i]; HUB.prevTrig[i] = trig;
+        let H = null;
+        if (P.pointer.visible) {
+          _hubM.identity().extractRotation(c.matrixWorld);
+          const o = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld), d = new THREE.Vector3(0, 0, -1).applyMatrix4(_hubM);
+          H = hubHit(o, d);
+        }
+        if (H) {
+          P.pointer.scale.z = H.t / playerRig.scale.x;
+          P.reticle.visible = true;
+          const n = new THREE.Vector3(0, 0, 1).applyQuaternion(H.P.mesh.quaternion);
+          P.reticle.position.copy(titleGroup.worldToLocal(H.point.clone())).addScaledVector(n, 0.004);
+          P.reticle.quaternion.copy(H.P.mesh.quaternion);
+          P.ring.scale.setScalar(H.btn ? 1.4 : 1);
+          // the thumbstick scrolls WHAT'S NEW while you point at it
+          if (H.P.key === 'left') {
+            const gp = c.userData.inputSource && c.userData.inputSource.gamepad, ay = gp && gp.axes ? (gp.axes[3] || 0) : 0;
+            if (Math.abs(ay) > 0.3) { HUB.scroll += ay * dt * 14; HUB.panels.left.dirty = true; }
+          }
+        }
+        if (hubSetHover('c' + i, H && H.btn) && H && H.btn) pulse(c, 0.2, 18);
+        if (edge && armed && H && H.btn) { if (hubClick(H, true)) pulse(c, 0.6, 40); }
+      }
+    }
+    // desktop: the mouse
+    let hubDeskHit = null;
+    function hubUpdateDesk() {
+      const onScreen = Math.abs(_mouseNDC.x) <= 1 && Math.abs(_mouseNDC.y) <= 1;
+      hubDeskHit = null;
+      if (onScreen) { _tRay.setFromCamera(_mouseNDC, camera); hubDeskHit = hubHit(_tRay.ray.origin, _tRay.ray.direction); }
+      hubSetHover('mouse', hubDeskHit && hubDeskHit.btn);
+      renderer.domElement.style.cursor = hubDeskHit && hubDeskHit.btn ? 'pointer' : '';
+    }
+    renderer.domElement.addEventListener('click', () => {
+      if (!HUB.on || !titleActive || renderer.xr.isPresenting || !hubDeskHit) return;
+      try { titleAudio.unlock(); } catch (e) { }
+      hubClick(hubDeskHit, false);
+    });
+    renderer.domElement.addEventListener('wheel', (e) => {
+      if (!HUB.on || !titleActive || renderer.xr.isPresenting || !hubDeskHit || hubDeskHit.P.key !== 'left') return;
+      HUB.scroll += Math.sign(e.deltaY) * 3; HUB.panels.left.dirty = true;
+    }, { passive: true });
+    // ---------- wiring into the lobby (the old curved panel is hidden, not removed) ----------
+    if (HUB.on) {
+      try {
+        hubLoad(); hubBuild(); hubBuildSnow();
+        panelMesh.visible = false; headMesh.visible = false; playGlowMesh.visible = false;
+        const baseLobbyHit141 = lobbyHit;
+        lobbyHit = function (o, d) { if (HUB.on) return null; return baseLobbyHit141(o, d); };       // (the old PLAY area is off)
+        const baseTouch141 = handTouchesPlay;
+        handTouchesPlay = function (h) { if (HUB.on) return false; return baseTouch141(h); };
+        const baseTitle141 = updateTitle;
+        updateTitle = function (dt) {
+          baseTitle141(dt);
+          if (!HUB.on || !titleGroup.visible) return;
+          try {
+            if (titleActive) { if (renderer.xr.isPresenting) hubUpdateVR(dt); else hubUpdateDesk(); }
+            hubRedraw(dt);
+          } catch (e) { console.warn('[Hub]', e); }
+        };
+        const baseNet141 = updateNet;
+        updateNet = function (dt) {
+          const r = baseNet141(dt);
+          try { hubTrack(); hubUpdateSnow(Math.min(dt || 0.016, 0.05)); } catch (e) { console.warn('[Hub] snow / challenges', e); }
+          return r;
+        };
+        console.log('[Hub] the 3-panel start hub is up (centre, WHAT\'S NEW, DAILY CHALLENGES, tips, snow)');
+      } catch (e) {
+        console.warn('[Hub] could not build the start hub, keeping the old panel', e);
+        HUB.on = false; panelMesh.visible = true; headMesh.visible = true; playGlowMesh.visible = true;
+        if (HUB.group) HUB.group.visible = false;
+      }
+    }
     // ---------- XR session hooks ----------
     renderer.xr.addEventListener('sessionstart', () => {
       if (!titleActive) horrorAudio.start(); // backup in case the click handler didn't get to run (on the title screen PLAY starts it)
